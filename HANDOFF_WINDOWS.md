@@ -17,6 +17,16 @@ Standing context for the Windows side:
 
 ---
 
+## 2026-12-09 - RESULT (Windows): Zen phases 2 and 2b - built and installed here (`...12-09b`, then `...12-09c`)
+
+- `...12-09b`: phase 2 (the journal, the road, moments), built from a clean worktree while 2b was being written.
+- `...12-09c`: phase 2b on top (saga boons as quest rewards, Homeward, Packbrother, Plenty, Keen tools, ship
+  fittings). `-ModOnly` installs; the game assembly and the Patcher are unchanged.
+- What to play: `docs/superpowers/2026-12-09-zen-mode-progress.md`, milestones 2 and 2b. First read:
+  `grep "Zen self-check" Player.log`.
+
+---
+
 ## 2026-12-09 - RESULT (Windows): Valheim 1.0.32 and Zen mode phase 1 - built and installed here (`1.0.32-run.2026-12-09`)
 
 Steam moved the game to **1.0.32 and Unity 6000.0.85** on 2026-11-30, which unpatched it (the mod did not load).

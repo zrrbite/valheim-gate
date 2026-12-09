@@ -106,9 +106,26 @@ Installed together with phase 2b once milestone 1 has been played.
 Asked by the owner 2026-12-09 while milestone 1 was being played; designed the same day (spec, "2b in
 detail"). Starts when phase 2's journal is in, since both edit `Zen.cs` and the ZEN page.
 
-- [ ] Part A: `ZenPowers` host (Zen's own engine, effects, skill ledger, per-character state, respawn), the
+- [x] Part A: `ZenPowers` host (Zen's own engine, effects, skill ledger, per-character state, respawn), the
       Zen pool, an offer per quest done, Homeward and Packbrother from the start, the ability bar and the
       offer card outside a run, Plenty and Keen tools, Kind weather's frost as a claim, GM toggles off and GM
       keys gated while Zen is on, every exit unwinding in order
-- [ ] Part B: ship fittings outside a run, per character, sail and hull priced in materials
-- [ ] Build clean, tests ALL PASS
+- [x] Part B: ship fittings outside a run, per character, sail and hull priced in materials
+- [x] Build clean, tests ALL PASS (commit `0ffbd1d`); built and installed as `1.0.32-run.2026-12-09c`
+
+### What to play (milestone 2b)
+
+Keys: numpad, then laptop. Cards also answer to TAB and a click.
+
+1. On a Zen world: two top-left lines announce Packbrother and Homeward, and an ability bar appears.
+2. **Packbrother** (Keypad 7 / U): two named wolves come and follow. **Homeward** (Keypad 9 / 9): to your claimed
+   bed, then a 5-minute cooldown on the bar. With no bed it refuses and costs nothing.
+3. Finish a quest: an offer card of three boons. Pick with Keypad 1-3 / J K L. Left alone 45 s, it steps aside;
+   End brings it back. Held boons go on the bar (actives) or just work (passives).
+4. **Plenty:** a tree or rock gives twice as much. **Keen tools:** chopping and mining go about twice as fast.
+5. **Ship fittings:** at a ship's helm, Shift+E opens the card. Sail and hull cost materials, the horn and Ward
+   coins. Bought tiers show on the ship. The Wind-horn blows with the Up arrow.
+6. **Nothing sticks:** switch Zen off, or go to a non-Zen world: the boons stop, skills drop back, the bar goes.
+   Come back: they return. Begin a saga on another character or world: it starts clean.
+7. In a dev build, the GM keys do nothing while Zen is on (F1's windows still open).
+8. Bring back: which boons felt good or pointless, whether offers come too often, the material prices.

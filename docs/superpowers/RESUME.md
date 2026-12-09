@@ -26,8 +26,9 @@ block first, then the numbered items that did not match.
 **New since 2026-12-09: Zen mode** (owner: "when doing saga is too much and you just want to have some fun and
 relax"). A per-world switch that calms the world and takes the chores away, with the vanilla story intact and,
 in phase 2, Zen quests and Zen moments. Spec `specs/2026-12-09-zen-mode-design.md`, progress and what to play in
-[`2026-12-09-zen-mode-progress.md`](2026-12-09-zen-mode-progress.md). Phase 1 is built into `1.0.32-run.2026-12-09` and
-installed on Windows; **untested in play**.
+[`2026-12-09-zen-mode-progress.md`](2026-12-09-zen-mode-progress.md). Phases 1, 2 (the journal, the road, moments)
+and 2b (saga boons as quest rewards, Homeward, Packbrother, Plenty, Keen tools, ship fittings) are built into
+`1.0.32-run.2026-12-09c` and installed on Windows; the owner is play-testing.
 
 1. **The home play-test of `1.0.32-run.2026-12-09`** (Valheim 1.0.32; `...10-15`'s code plus the speakers' dismissal fix, Zen phase 1, and the game update) (`saga/ways-balanced` plus the Watch-post at 60 s and a
    code cleanup with no change in play), which holds everything through `...08j` plus the class balance, so one session tests it all: the home test plan in order, checks 8f-8n for
@@ -143,7 +144,7 @@ on 2026-10-15), Unity 6000.0.75.
 - **First read of any build: `grep "Saga self-check" Player.log`** (OK / FALLBACK / MISSING, worst
   first). Its first reading found Haldor asking for a trophy no troll drops (fixed in `...06c`), so since
   `...06d` a line, **Quest items can be got**, checks that everything the saga asks for can be had.
-- **Machines:** Windows is current (`1.0.32-run.2026-12-09`, built and installed there 2026-12-09, numpad keys). The Mac is on `1.0.20-run.2026-10-15` (laptop keys) and needs the 1.0.32 build deployed once Steam updates it there.
+- **Machines:** Windows is current (`1.0.32-run.2026-12-09c`, built and installed there 2026-12-09, numpad keys). The Mac is on `1.0.20-run.2026-10-15` (laptop keys) and needs the 1.0.32 build deployed once Steam updates it there.
   The Steam Deck has an old patched assembly.
 - **Written up where it lives:** laptop keys and clickable cards (CLAUDE.md); the hall
   ([spec](specs/2026-10-06-the-hall-design.md), [slices 0–1 plan](plans/2026-10-06-the-hall-slices-0-1.md));
@@ -154,10 +155,13 @@ on 2026-10-15), Unity 6000.0.75.
      hidden otherwise.
   2. **The heat curve is untuned** (since alpha17; see "Waiting on a human").
   3. **The Steam Deck** needs download, patch and upload before it is used again.
-  4. **The thane's Teach phase is dead code** since rungs are taught where the god falls
+  4. **A saga bug on the laptop layout** (found 2026-12-09 while building Zen's cards): picking card line 1 with `J`
+     also fires Second Wind in the same frame, and the helm card's last line can do the same with Keypad 4. Zen's
+     cards guard against it (a choice key taken in a frame skips activation that frame); the run's do not yet.
+  5. **The thane's Teach phase is dead code** since rungs are taught where the god falls
      (`TeachClassRung`). Remove it after the home test.
-  5. **The hall** waits for the home test; slice 0's verdict shapes slice 4.
-  6. **Valheim Smith's BepInEx test on the Mac** waits for the owner. The Mac already allows BepInEx's
+  6. **The hall** waits for the home test; slice 0's verdict shapes slice 4.
+  7. **Valheim Smith's BepInEx test on the Mac** waits for the owner. The Mac already allows BepInEx's
      loader, and BepInEx can run side by side with the saga.
 - **Pages:** [the Saga Atlas](https://claude.ai/artifact/8EvSbu7GH5SQ1Fq9Md83ca) (regenerate with
   `python3 Scripts/saga_atlas.py`, then REPUBLISH THE HTML TO THAT SAME URL; each act's status and the

@@ -278,6 +278,14 @@ resin, II 40 bronze nails, III 40 iron nails; Wind-horn 200 coins; Ward 100 / 25
 raven, which Zen does not have). `ShipFittingOffer` gains a materials cost (the shape `HaldorVoice` already
 uses), and paying goes through the `SagaSpeaker.TryPay` pattern.
 
+**As built (2026-12-09), where it differs:** 23 boons, not 24: Stuffed is out, because it hands back 0.75 s of
+food time per second while Long meals burns 0.5, so a meal would never end. Cooldowns are not saved (all start at
+zero after a reload). Opening the lobby stows a shown offer; with the lobby shut, End recalls it. Plenty and Keen
+tools never go below x1. The Waystone recharges only for gods felled while Zen is on. Zen's unwind leaves alone the
+way effects that live in static slots, so a defensive switch-off cannot strip a live run's. The record keeps
+unknown ids rather than dropping them. No material tier moved: Sail III (linen thread) is reachable only after
+Moder, later than Hull III, which suits a top tier.
+
 ## Later candidates
 
 - Longer days. `EnvMan.m_dayLengthSec` cannot simply be changed: the time of day is a fraction of it,

@@ -331,6 +331,17 @@ switching Zen on is refused while any character has a run there, and `StartRun` 
 captures an original. Peace's `EventRate` is x1000, never 0 (`ZenPlan.PeaceEventRate` says why). First read of a
 build: `grep "Zen self-check" Player.log`.
 
+Phase 2 adds a per-CHARACTER journal (`RunMode/ZenJournal.cs`, `RunMode/Unity/ZenJournalService.cs`): stages that
+open with the world's boss keys, a road line per stage, about 60 quests (gathering, and the saga's HEARTH line
+borrowed), and moments that come once each with a gap. Phase 2b adds Zen's powers (`RunMode/ZenBoons.cs`,
+`RunMode/Unity/ZenPowers.cs`): **its own `BoonEngine` and `BoonEffects`, because every boon of the saga's runs only
+below `RunService.TickInner`'s no-run early return**. A quest done deals one offer from 23 general boons (never
+items); Homeward and Packbrother from the start; Plenty and Keen tools toggles; ship fittings with sail and hull
+priced in materials. All of it lives in `Player.m_customData` (`ICSYTW_zen_*`). **Every Zen exit unwinds the powers
+first** (effects, skill loans, ships), then the world keys; a world entered without Zen gives back any skill loans
+the character carries, before a saga can resume. While Zen is on, the GM keys are gated as during a run
+(`RunService.GmKeysGated`).
+
 ## Unity Version Management
 
 **Critical**: Unity version must match between development and deployed game. Valheim updates may change Unity versions.
