@@ -107,11 +107,15 @@ namespace ICanShowYouTheWorld.RunMode
         /// <summary>Why the last switch-on was refused, for the ZEN page. Null when there is nothing to say.</summary>
         public string Refusal { get; private set; }
 
+        /// <summary>The road, the quests and the moments (phase 2). Ticked only while Zen is on.</summary>
+        private readonly ZenJournalService _journal;
+
         public Zen(IConfiguration cfg, Func<bool> runHoldsWorld, Action reassertRun)
         {
             _cfg = cfg;
             _runHoldsWorld = runHoldsWorld ?? (() => false);
             _reassertRun = reassertRun;
+            _journal = new ZenJournalService(cfg);
             HookWorldSaves();
         }
 
@@ -122,6 +126,9 @@ namespace ICanShowYouTheWorld.RunMode
 
         /// <summary>The world Zen has read its state for, or null. The lobby waits for this to be the loaded world.</summary>
         public string SettledWorld => _world;
+
+        /// <summary>The journal, for the ZEN page. Its view is empty until Zen has been on for a poll.</summary>
+        public ZenJournalService Journal => _journal;
 
         public bool IsToggleOn(string id) => id != null && _toggles.TryGetValue(id, out bool on) && on;
 
@@ -179,6 +186,11 @@ namespace ICanShowYouTheWorld.RunMode
             }
 
             TickKindWeather();
+
+            // The journal's own try as well as the one inside it: a fault there must never cost the
+            // world its calm.
+            try { _journal.Tick(); }
+            catch (Exception ex) { LogOnce("zen-journal", ex); }
         }
 
         // --- What the window asks for (always from a Layout pass) ---
@@ -289,6 +301,7 @@ namespace ICanShowYouTheWorld.RunMode
             _saveBegunSinceOff = false;
             Refusal = null;
             ForgetFrost();
+            _journal.Reset();
 
             LogSelfCheck();
 
@@ -361,6 +374,7 @@ namespace ICanShowYouTheWorld.RunMode
             _offFilePending = false;
             _saveBegunSinceOff = false;
             Refusal = null;
+            _journal.Reset();
         }
 
         // --- Applying and restoring ---
@@ -504,7 +518,7 @@ namespace ICanShowYouTheWorld.RunMode
         /// which it stops re-adding Wet. InShelter() is public but stricter (it also wants 80% cover),
         /// so it is only the fallback.
         /// </summary>
-        private static bool UnderRoof(Player p)
+        internal static bool UnderRoof(Player p)
         {
             if (UnderRoofField != null)
             {
@@ -743,6 +757,10 @@ namespace ICanShowYouTheWorld.RunMode
             {
                 LogOnce("zen-self-check", ex);
             }
+
+            // The third line: every name the journal uses. Logged on every world, calm or not, so a
+            // renamed prefab is loud on the first launch rather than on the day its quest opens.
+            _journal.LogSelfCheck();
         }
 
         // --- Helpers ---

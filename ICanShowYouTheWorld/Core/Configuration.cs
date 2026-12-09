@@ -120,6 +120,7 @@ namespace ICanShowYouTheWorld.Core
         float ZenStaminaRate { get; set; }
         float ZenMoveStaminaRate { get; set; }
         float ZenStaminaRegenRate { get; set; }
+        float ZenMomentMinutes { get; set; }
 
         // === Debug & System ===
         bool EnableDebugMode { get; set; }
@@ -373,6 +374,9 @@ namespace ICanShowYouTheWorld.Core
         [SerializeField] private float zenStaminaRate = 0.5f;
         [SerializeField] private float zenMoveStaminaRate = 0.5f;
         [SerializeField] private float zenStaminaRegenRate = 1.5f;
+        // Zen moments (the short lines that come unasked) come at most once in this many minutes.
+        // 0 is no gap; a negative number switches them off.
+        [SerializeField] private float zenMomentMinutes = 10f;
 
         // === Debug & System ===
         [SerializeField] private bool enableDebugMode = false;
@@ -478,6 +482,7 @@ namespace ICanShowYouTheWorld.Core
         public float ZenStaminaRate { get => zenStaminaRate; set => zenStaminaRate = value; }
         public float ZenMoveStaminaRate { get => zenMoveStaminaRate; set => zenMoveStaminaRate = value; }
         public float ZenStaminaRegenRate { get => zenStaminaRegenRate; set => zenStaminaRegenRate = value; }
+        public float ZenMomentMinutes { get => zenMomentMinutes; set => zenMomentMinutes = value; }
 
         public bool EnableDebugMode { get => enableDebugMode; set => enableDebugMode = value; }
         public bool EnableDebugLogs { get => enableDebugLogs; set => enableDebugLogs = value; }

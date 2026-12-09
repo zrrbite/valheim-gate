@@ -762,7 +762,10 @@ namespace ICanShowYouTheWorld.RunMode
                     if (Event.current != null && Event.current.type == EventType.Layout)
                     {
                         if (Visible && !_lobbyWasVisible && _concrete?.Zen != null && _concrete.Zen.IsOn)
+                        {
                             _lobbyPage = LobbyPage.Zen;
+                            _zenShowSettings = false;   // and on the journal, not the toggles
+                        }
                         _lobbyWasVisible = Visible;
                     }
 
@@ -2955,16 +2958,25 @@ namespace ICanShowYouTheWorld.RunMode
         /// <summary>The ZEN page's toggle list scrolls when the screen is short.</summary>
         private Vector2 _zenScroll;
 
+        /// <summary>The journal scrolls: two stages in, it is longer than any screen.</summary>
+        private Vector2 _zenJournalScroll;
+
+        /// <summary>While Zen is on: the Settings sub-page (the switch and the toggles) rather than the journal.</summary>
+        private bool _zenShowSettings;
+
+        /// <summary>A sub-page click, applied at the next Layout pass so every pass of a frame draws one page.</summary>
+        private bool? _pendingZenSettings;
+
+        // What the ZEN page draws this frame, read at Layout: the journal's view is replaced by its poll,
+        // and a page that changed between Layout and Repaint would break every window drawn after it.
+        private bool _zenLayoutOn;
+        private List<ZenStageView> _zenJournalView;
+        private string _zenJournalRoad;
+
         /// <summary>
-        /// Zen mode's door: one switch, eight toggles (docs/superpowers/specs/2026-12-09-zen-mode-design.md).
+        /// Zen mode's door (docs/superpowers/specs/2026-12-09-zen-mode-design.md). Off, it is the switch and
+        /// the eight toggles. On, it opens on the journal, with the toggles behind Settings.
         /// </summary>
-        /// <remarks>
-        /// Every click only raises a pending flag, applied by <see cref="ApplyPendingActions"/> at the
-        /// next Layout pass, the same way Begin is: switching changes the button's words and can add
-        /// the refusal line, and a layout that changes between IMGUI's passes breaks every window
-        /// drawn after it. The refusal is shown after a refused click rather than looked up while
-        /// drawing, because finding it means reading every run save on disk.
-        /// </remarks>
         private void DrawZenPage()
         {
             var zen = _concrete?.Zen;
@@ -2974,11 +2986,135 @@ namespace ICanShowYouTheWorld.RunMode
                 return;
             }
 
+            if (Event.current != null && Event.current.type == EventType.Layout)
+            {
+                if (_pendingZenSettings.HasValue)
+                {
+                    _zenShowSettings = _pendingZenSettings.Value;
+                    _pendingZenSettings = null;
+                }
+                _zenLayoutOn = zen.IsOn;
+                _zenJournalView = zen.Journal?.View;
+                _zenJournalRoad = zen.Journal?.Road;
+            }
+
+            if (!_zenLayoutOn)
+            {
+                DrawZenSettings(zen);
+                return;
+            }
+
+            GUILayout.BeginHorizontal();
+            DrawZenSubTab("Journal", false);
+            DrawZenSubTab("Settings", true);
+            GUILayout.FlexibleSpace();
+            GUILayout.EndHorizontal();
+            GUILayout.Space(2f);
+
+            if (_zenShowSettings) DrawZenSettings(zen);
+            else DrawZenJournal();
+        }
+
+        private void DrawZenSubTab(string label, bool settings)
+        {
+            bool active = _zenShowSettings == settings;
+            GUI.contentColor = active ? RunTheme.AccentGoldBright : RunTheme.TextMuted;
+            if (GUILayout.Button(active ? "• " + label : label, GUILayout.Width(84f)) && !active)
+                _pendingZenSettings = settings;
+            GUI.contentColor = Color.white;
+        }
+
+        /// <summary>
+        /// The journal: the road for the furthest open stage, then every open stage, furthest first, each
+        /// quest with its title, how, and progress, ticked when done. Closed stages are not shown. A done
+        /// quest drops its how-line, so the earlier stages shrink as they are lived in.
+        /// </summary>
+        private void DrawZenJournal()
+        {
+            var view = _zenJournalView;
+
+            if (!string.IsNullOrEmpty(_zenJournalRoad))
+            {
+                GUI.contentColor = RunTheme.AccentGold;
+                GUILayout.Label(_zenJournalRoad, RunTheme.Body);
+                GUI.contentColor = Color.white;
+            }
+
+            if (view == null || view.Count == 0)
+            {
+                GUI.contentColor = RunTheme.TextMuted;
+                GUILayout.Label("The journal opens in a moment.", RunTheme.Small);
+                GUI.contentColor = Color.white;
+                GUILayout.FlexibleSpace();
+                if (GUILayout.Button("Close")) _pendingLobbyClose = true;
+                return;
+            }
+
+            GUILayout.Space(4f);
+            _zenJournalScroll = GUILayout.BeginScrollView(_zenJournalScroll, false, false,
+                GUIStyle.none, GUI.skin.verticalScrollbar, GUIStyle.none, GUILayout.ExpandHeight(true));
+            try
+            {
+                for (int s = 0; s < view.Count; s++)
+                {
+                    var stage = view[s];
+                    if (s > 0) GUILayout.Space(6f);
+
+                    GUI.contentColor = stage.Complete ? RunTheme.CompleteGreen
+                                     : s == 0 ? RunTheme.AccentGoldBright : RunTheme.TextParchment;
+                    GUILayout.Label(stage.Complete ? stage.Stage.Title + "  ✓" : stage.Stage.Title, RunTheme.Body);
+                    GUI.contentColor = Color.white;
+
+                    foreach (var q in stage.Quests)
+                    {
+                        if (q.Done)
+                        {
+                            GUI.contentColor = RunTheme.CompleteGreen;
+                            GUILayout.Label("  ✓ " + q.Quest.Title, RunTheme.Small);
+                            GUI.contentColor = Color.white;
+                            continue;
+                        }
+
+                        string progress = string.IsNullOrEmpty(q.ProgressText) ? string.Empty : "   " + q.ProgressText;
+                        GUILayout.Label("  · " + q.Quest.Title + progress, RunTheme.Small);
+
+                        GUILayout.BeginHorizontal();
+                        GUILayout.Space(20f);
+                        GUI.contentColor = RunTheme.TextMuted;
+                        GUILayout.Label(q.Quest.How, RunTheme.Small);
+                        GUI.contentColor = Color.white;
+                        GUILayout.EndHorizontal();
+                    }
+                }
+            }
+            finally { GUILayout.EndScrollView(); }
+
+            GUILayout.Space(4f);
+            GUI.contentColor = RunTheme.TextMuted;
+            GUILayout.Label("Nothing here is timed. Take them in any order, or not at all.", RunTheme.Small);
+            GUI.contentColor = Color.white;
+
+            if (GUILayout.Button("Close")) _pendingLobbyClose = true;
+        }
+
+        /// <summary>
+        /// The switch and the eight toggles: the whole page while Zen is off, Settings while it is on.
+        /// </summary>
+        /// <remarks>
+        /// Every click only raises a pending flag, applied by <see cref="ApplyPendingActions"/> at the
+        /// next Layout pass, the same way Begin is: switching changes the button's words and can add
+        /// the refusal line, and a layout that changes between IMGUI's passes breaks every window
+        /// drawn after it. The refusal is shown after a refused click rather than looked up while
+        /// drawing, because finding it means reading every run save on disk.
+        /// </remarks>
+        private void DrawZenSettings(Zen zen)
+        {
             GUI.contentColor = RunTheme.AccentGold;
             GUILayout.Label("The same world, with the pressure off.", RunTheme.Body);
             GUI.contentColor = Color.white;
-            GUILayout.Label("No quests, no heat, no score. Creatures leave you be and the chores ease. " +
-                            "Switch it off any time and the world goes back exactly as it was.", RunTheme.Small);
+            GUILayout.Label("No heat, no timer, no score. Creatures leave you be, the chores ease, and a journal " +
+                            "fills as you live in the world. Switch it off any time and the world goes back " +
+                            "exactly as it was.", RunTheme.Small);
 
             GUILayout.Space(5f);
             if (GUILayout.Button(zen.IsOn ? "Let the world be wild again" : "Calm this world"))
