@@ -1095,6 +1095,28 @@ namespace ICanShowYouTheWorld.RunMode
             else LendField(player, "BaseHp", TaskRewardLender, total);
         }
 
+        /// <summary>
+        /// The lender id of Zen's Hearth-strong health (ZenHearth). Its own id on the same BaseHp field Hearty lends
+        /// against: two writers on one value is the failure the ledger exists to prevent.
+        /// </summary>
+        internal const string HearthLender = "zenhearth";
+
+        /// <summary>
+        /// Sets Zen's Hearth-strong health bonus: the whole bonus at the current rank, not an increment, so it cannot
+        /// compound however often it is called. 0 (or junk) repays it. <see cref="UnapplyAll"/> gives it back with
+        /// every other field loan (RepayAllFieldLoans).
+        /// </summary>
+        public void SetHearthHealth(float bonus)
+        {
+            var player = Player.m_localPlayer;
+            if (player == null) return;
+
+            SyncLoanOwner(player);
+
+            if (!(bonus > 0f) || float.IsInfinity(bonus)) RepayLender(HearthLender);
+            else LendField(player, "BaseHp", HearthLender, bonus);
+        }
+
         // --- sharp ---
 
         /// <summary>

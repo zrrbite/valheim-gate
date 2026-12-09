@@ -406,6 +406,8 @@
     <Compile Include="RunMode\Unity\ZenJournalService.cs" />
     <Compile Include="RunMode\ZenBoons.cs" />
     <Compile Include="RunMode\Unity\ZenPowers.cs" />
+    <Compile Include="RunMode\ZenHearth.cs" />
+    <Compile Include="RunMode\Unity\ZenHearthEffect.cs" />
   </ItemGroup>
   <ItemGroup>
     <Folder Include="Assets\" />

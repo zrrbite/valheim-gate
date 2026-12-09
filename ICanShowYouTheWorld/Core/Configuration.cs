@@ -124,6 +124,9 @@ namespace ICanShowYouTheWorld.Core
         float ZenHomewardCooldownMinutes { get; set; }
         float ZenResourceRate { get; set; }
         float ZenToolDamage { get; set; }
+        float ZenHearthDamagePerRank { get; set; }
+        float ZenHearthArmorPerRank { get; set; }
+        float ZenHearthHealthPerRank { get; set; }
 
         // === Debug & System ===
         bool EnableDebugMode { get; set; }
@@ -388,6 +391,12 @@ namespace ICanShowYouTheWorld.Core
         // Keen tools: axes and pickaxes hit trees and rock this many times as hard. With the weapon boons the product
         // stops at x2.5; below 1 is read as 1.
         [SerializeField] private float zenToolDamage = 2f;
+        // Hearth-strong (RunMode/ZenHearth.cs), while Zen is on: rank = homestead quests done. Damage dealt
+        // x(1 + rank * DamagePerRank), body armour x(1 + rank * ArmorPerRank), max health + rank * HealthPerRank.
+        // The rank's effect stops at 80; a non-finite or negative rate is read as 0.
+        [SerializeField] private float zenHearthDamagePerRank = 0.02f;
+        [SerializeField] private float zenHearthArmorPerRank = 0.015f;
+        [SerializeField] private float zenHearthHealthPerRank = 1f;
 
         // === Debug & System ===
         [SerializeField] private bool enableDebugMode = false;
@@ -497,6 +506,9 @@ namespace ICanShowYouTheWorld.Core
         public float ZenHomewardCooldownMinutes { get => zenHomewardCooldownMinutes; set => zenHomewardCooldownMinutes = value; }
         public float ZenResourceRate { get => zenResourceRate; set => zenResourceRate = value; }
         public float ZenToolDamage { get => zenToolDamage; set => zenToolDamage = value; }
+        public float ZenHearthDamagePerRank { get => zenHearthDamagePerRank; set => zenHearthDamagePerRank = value; }
+        public float ZenHearthArmorPerRank { get => zenHearthArmorPerRank; set => zenHearthArmorPerRank = value; }
+        public float ZenHearthHealthPerRank { get => zenHearthHealthPerRank; set => zenHearthHealthPerRank = value; }
 
         public bool EnableDebugMode { get => enableDebugMode; set => enableDebugMode = value; }
         public bool EnableDebugLogs { get => enableDebugLogs; set => enableDebugLogs = value; }

@@ -77,7 +77,7 @@ namespace ICanShowYouTheWorld.RunMode
         /// </summary>
         private static readonly Dictionary<string, Func<Piece, bool>> KindCache = new Dictionary<string, Func<Piece, bool>>();
 
-        /// <summary>Raised once when a quest is recorded done, with its id. Nothing listens yet: rewards come in a later batch.</summary>
+        /// <summary>Raised once when a quest is recorded done, with its id. ZenPowers listens: a boon offer, and Hearth-strong for a homestead quest. Raised BEFORE the poll shows the quest's own line.</summary>
         public event Action<string> QuestCompleted;
 
         private readonly IConfiguration _cfg;
@@ -152,6 +152,21 @@ namespace ICanShowYouTheWorld.RunMode
 
         /// <summary>The road line for the furthest open stage, as of the last poll.</summary>
         public string Road { get; private set; }
+
+        /// <summary>
+        /// The quest ids this character has done, read-only: the journal's own list when it was read for this Player,
+        /// and otherwise the character's record itself. The journal reads its record on its first poll, which can come
+        /// after the powers' first look (a world just entered, a respawn), and between worlds its list may still be
+        /// the last character's. <see cref="Complete"/> writes the record before it tells anyone, so the two agree.
+        /// </summary>
+        public IReadOnlyList<string> DoneIds(Player player)
+        {
+            if (player == null) return Array.Empty<string>();   // Unity's ==: a destroyed Player has no record to read
+            if (ReferenceEquals(player, _player)) return _done.AsReadOnly();
+
+            var data = player.m_customData;
+            return ZenJournal.ParseIds(data != null && data.TryGetValue(ZenJournal.DoneKey, out string raw) ? raw : null);
+        }
 
         // --- Lifecycle ---
 
@@ -348,7 +363,7 @@ namespace ICanShowYouTheWorld.RunMode
             ForgetBaseline(q.Id);
             Debug.Log(Tag + $"Zen journal: '{q.Title}' done ({q.Id}).");
 
-            // Nothing subscribes yet; the boon draw is a later batch. A listener's fault is its own.
+            // ZenPowers listens (the boon offer, Hearth-strong). A listener's fault is its own.
             try { QuestCompleted?.Invoke(q.Id); }
             catch (Exception ex) { LogOnce("quest-completed", ex); }
         }

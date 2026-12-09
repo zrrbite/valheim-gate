@@ -69,6 +69,24 @@ namespace ICanShowYouTheWorld.RunMode
 
         private bool _killsHooked;
 
+        // --- Hearth-strong (ZenHearth): damage, armour and health ranked by the homestead quests done ---
+
+        /// <summary>The journal, whose done quests are the rank. Read, never written.</summary>
+        private readonly ZenJournalService _journal;
+
+        /// <summary>The rank last put on the player (capped); 0 when nothing is. Derived from the record every time.</summary>
+        private int _hearthRank;
+
+        /// <summary>The journal page's line for <see cref="_hearthRank"/>, built when the rank is applied.</summary>
+        private string _hearthLine;
+
+        /// <summary>
+        /// A homestead quest raised the rank: "Hearth-strong 25." is said on the next tick. The journal raises
+        /// QuestCompleted before its poll shows the quest's own line, and Zen ticks the powers before the journal, so
+        /// the next tick is the first moment the line comes after the quest's.
+        /// </summary>
+        private bool _hearthAnnounce;
+
         // --- Ship fittings (part B): the saga's, on a Shipwright of Zen's own, priced for Zen ---
 
         /// <summary>The helm's card times out like the run's.</summary>
@@ -99,6 +117,7 @@ namespace ICanShowYouTheWorld.RunMode
             _cfg = cfg;
             _lightningFx = lightningFx;
             _forceGmOff = forceGmOff;
+            _journal = journal;
             if (journal != null) journal.QuestCompleted += OnQuestCompleted;
         }
 
@@ -137,6 +156,9 @@ namespace ICanShowYouTheWorld.RunMode
         public string PriceProgress(ShipFittingOffer offer) => offer == null ? "" : ShipFittings.Progress(offer.Materials, Carried);
 
         public bool CanAfford(ShipFittingOffer offer) => offer != null && ShipFittings.CanPay(offer.Materials, Carried);
+
+        /// <summary>"Hearth-strong 24: +48% damage, +36% armour, +24 health", for the journal page; null while not <see cref="Active"/>.</summary>
+        public string HearthLine => Active ? _hearthLine : null;
 
         // --- Lifecycle (Zen calls these) ---
 
@@ -189,6 +211,15 @@ namespace ICanShowYouTheWorld.RunMode
         public void Unwind(string why)
         {
             UnhookKills();
+
+            // Hearth-strong's status effect, whether or not the engine is up: a stray one must never ride into a saga
+            // (SwitchOffForSaga calls this with Zen off). Its health half is a field loan, given back by UnapplyAll below.
+            try { ZenHearthEffect.Remove(Player.m_localPlayer); }
+            catch (Exception ex) { LogOnce("unwind-hearth", ex); }
+            _hearthRank = 0;
+            _hearthLine = null;
+            _hearthAnnounce = false;
+
             if (_engine == null) return;
 
             // The record first, while the engine still holds what is held: an unwind must not lose a pick.
@@ -238,6 +269,15 @@ namespace ICanShowYouTheWorld.RunMode
         /// </summary>
         public void GiveBackCarried()
         {
+            // A Hearth-strong effect on a player in a world without Zen is a stray: off it comes. (Status effects are
+            // not saved, so one can only be here if this Player came from a calm world without an unwind.)
+            try
+            {
+                if (ZenHearthEffect.Remove(Player.m_localPlayer))
+                    Debug.Log(Tag + "Zen: a stray Hearth-strong effect taken off in a world that is not calm.");
+            }
+            catch (Exception ex) { LogOnce("give-back-hearth", ex); }
+
             try
             {
                 var player = Player.m_localPlayer;
@@ -294,6 +334,13 @@ namespace ICanShowYouTheWorld.RunMode
 
                 if (!ReferenceEquals(player, _player)) OnRespawn(player);
 
+                // After the quest's own line, which the journal showed last frame (see _hearthAnnounce).
+                if (_hearthAnnounce)
+                {
+                    _hearthAnnounce = false;
+                    Say(MessageHud.MessageType.TopLeft, ZenHearth.RankLine(_hearthRank));
+                }
+
                 try { _engine.Tick(dt); }
                 catch (Exception ex) { LogOnce("engine-tick", ex); }
 
@@ -345,6 +392,10 @@ namespace ICanShowYouTheWorld.RunMode
             try { Sea.Tick(Player.m_localPlayer, WardOnly()); }
             catch (Exception ex) { LogOnce("ward", ex); }
 
+            // Hearth-strong, held: the rank read again from the record and the effect put back if anything took it off
+            // (the game's own RemoveAllStatusEffects paths). Idempotent, so a second a poll costs nothing.
+            HoldHearth(Player.m_localPlayer);
+
             SaveRecord();
         }
 
@@ -383,6 +434,10 @@ namespace ICanShowYouTheWorld.RunMode
 
             _bossKeysSeen = new HashSet<string>(CurrentBossKeys());
             _restored = true;
+
+            // Hearth-strong, after the passives: Hearty's health and the hearth's are two lenders on one ledger.
+            HoldHearth(player);
+            LogHearthSelfCheck(player);
 
             // The starting kit: Packbrother, once per character, on the first calm world it enters.
             if (!ZenBoons.ParseFlag(Read(data, ZenBoons.KitKey)))
@@ -475,8 +530,10 @@ namespace ICanShowYouTheWorld.RunMode
             _player = player;
             ReapplyPassives();
             ReapplyLoans();
+            // Death took every status effect (Player.OnDeath) and the new Player's base health is vanilla.
+            HoldHearth(player);
             SaveRecord();
-            Debug.Log(Tag + "Zen: a new life; held passives and skill loans put back on.");
+            Debug.Log(Tag + "Zen: a new life; held passives, skill loans and Hearth-strong put back on.");
         }
 
         // --- Quests deal, kills feed ---
@@ -487,10 +544,14 @@ namespace ICanShowYouTheWorld.RunMode
         /// </summary>
         private void OnQuestCompleted(string questId)
         {
+            if (!Active) return;
+
+            // Hearth-strong first, on its own: it does not wait on the deal, and the deal may have nothing left.
+            try { OnHomeQuest(questId); }
+            catch (Exception ex) { LogOnce("hearth-quest", ex); }
+
             try
             {
-                if (!Active) return;
-
                 _defeated = DefeatedBossCount();
                 _engine.DefeatedBosses = _defeated;
                 if (!_engine.CanDeal)
@@ -552,6 +613,75 @@ namespace ICanShowYouTheWorld.RunMode
                 Debug.Log(Tag + $"Zen: '{key}' fell; Waystone recharged to {way.Charges}.");
                 SaveRecord();
             }
+        }
+
+        // --- Hearth-strong (ZenHearth) ---
+
+        private float HearthDamageRate => _cfg?.ZenHearthDamagePerRank ?? ZenHearth.DefaultDamagePerRank;
+        private float HearthArmorRate => _cfg?.ZenHearthArmorPerRank ?? ZenHearth.DefaultArmorPerRank;
+        private float HearthHealthRate => _cfg?.ZenHearthHealthPerRank ?? ZenHearth.DefaultHealthPerRank;
+
+        /// <summary>The homestead quests this character has done, from the journal (or its record). Never stored.</summary>
+        private int HearthCount(Player player) => ZenJournal.HomeQuestsDone(_journal?.DoneIds(player));
+
+        /// <summary>
+        /// Puts Hearth-strong at the character's current rank on the player: the health as Zen's BoonEffects' own loan
+        /// on base health, the damage and armour as Zen's status effect, both rewritten rather than added to. Called on
+        /// the restore, after a respawn, on a homestead quest, and every poll. Not on a dead player: death has just
+        /// taken the effect off, and the respawn puts it on the new one.
+        /// </summary>
+        private void HoldHearth(Player player)
+        {
+            if (player == null || _effects == null || player.IsDead()) return;   // Unity's ==: a destroyed Player is null
+
+            int count = HearthCount(player);
+            var values = ZenHearth.Compute(count, HearthDamageRate, HearthArmorRate, HearthHealthRate);
+
+            try { _effects.SetHearthHealth(values.HealthBonus); }
+            catch (Exception ex) { LogOnce("hearth-health", ex); }
+
+            try
+            {
+                ZenHearthEffect.Hold(player, values, ZenHearth.Name(values.Rank),
+                    ZenHearth.Tooltip(values.Rank, HearthDamageRate, HearthArmorRate, HearthHealthRate));
+            }
+            catch (Exception ex) { LogOnce("hearth-effect", ex); }
+
+            if (values.Rank != _hearthRank || _hearthLine == null)
+                _hearthLine = ZenHearth.Describe(values.Rank, HearthDamageRate, HearthArmorRate, HearthHealthRate);
+            _hearthRank = values.Rank;
+        }
+
+        /// <summary>
+        /// A quest done: if it is a homestead quest the rank is put on at once, and "Hearth-strong 25." is said on the
+        /// next tick, after the quest's own line. Only when the rank the player is given went up: past the cap it does not.
+        /// </summary>
+        private void OnHomeQuest(string questId)
+        {
+            var quest = ZenJournal.QuestById(questId);
+            if (quest == null || !quest.Home) return;
+
+            int before = _hearthRank;
+            HoldHearth(Player.m_localPlayer);
+            Debug.Log(Tag + $"Zen: homestead quest '{questId}' done; {_hearthLine ?? ZenHearth.Name(_hearthRank)}.");
+            if (_hearthRank > before) _hearthAnnounce = true;
+        }
+
+        /// <summary>One line per calm world entered: <c>grep "Zen self-check" Player.log</c>.</summary>
+        private void LogHearthSelfCheck(Player player)
+        {
+            try
+            {
+                ZenHearthEffect.Prepare();   // resolves the icon even at rank 0, which puts nothing on the player
+                int count = HearthCount(player);
+                var v = ZenHearth.Compute(count, HearthDamageRate, HearthArmorRate, HearthHealthRate);
+                Debug.Log(Tag + $"Zen self-check: hearth-strong rank {v.Rank} ({count} of " +
+                          $"{ZenJournal.Quests.Count(q => q.Home)} homestead quests done, cap {ZenHearth.MaxRank}): " +
+                          $"damage x{v.DamageMultiplier:0.###}, armour multiplier +{v.ArmorMultiplier:0.###}, health +{v.HealthBonus:0.##} " +
+                          $"(per rank {HearthDamageRate:0.####} / {HearthArmorRate:0.####} / {HearthHealthRate:0.####}); " +
+                          $"icon {(ZenHearthEffect.IconResolved ? "OK from " + ZenHearthEffect.IconSource : "MISSING (the effect works, the HUD will not show it)")}.");
+            }
+            catch (Exception ex) { LogOnce("hearth-self-check", ex); }
         }
 
         // --- Skill loans (Zen's own ledger: RunService.LoanSkill's rule, see ZenSkillLedger) ---

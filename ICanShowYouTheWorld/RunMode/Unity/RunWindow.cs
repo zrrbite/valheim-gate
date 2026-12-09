@@ -3100,6 +3100,7 @@ namespace ICanShowYouTheWorld.RunMode
         private bool _zenLayoutOn;
         private List<ZenStageView> _zenJournalView;
         private string _zenJournalRoad;
+        private string _zenHearthLine;
 
         /// <summary>
         /// Zen mode's door (docs/superpowers/specs/2026-12-09-zen-mode-design.md). Off, it is the switch and
@@ -3124,6 +3125,7 @@ namespace ICanShowYouTheWorld.RunMode
                 _zenLayoutOn = zen.IsOn;
                 _zenJournalView = zen.Journal?.View;
                 _zenJournalRoad = zen.Journal?.Road;
+                _zenHearthLine = zen.Powers?.HearthLine;
             }
 
             if (!_zenLayoutOn)
@@ -3153,7 +3155,7 @@ namespace ICanShowYouTheWorld.RunMode
         }
 
         /// <summary>
-        /// The journal: the road for the furthest open stage, then every open stage, furthest first, each
+        /// The journal: the road for the furthest open stage, the Hearth-strong line, then every open stage, furthest first, each
         /// quest with its title, how, and progress, ticked when done. Within a stage the homestead quests
         /// come first under "At home", then the gathering under "Out and about". Closed stages are not
         /// shown. A done quest drops its how-line, so the earlier stages shrink as they are lived in.
@@ -3166,6 +3168,14 @@ namespace ICanShowYouTheWorld.RunMode
             {
                 GUI.contentColor = RunTheme.AccentGold;
                 GUILayout.Label(_zenJournalRoad, RunTheme.Body);
+                GUI.contentColor = Color.white;
+            }
+
+            // Hearth-strong: what the homestead quests done have made of you (ZenHearth), read at Layout with the rest.
+            if (!string.IsNullOrEmpty(_zenHearthLine))
+            {
+                GUI.contentColor = RunTheme.TextParchment;
+                GUILayout.Label(_zenHearthLine, RunTheme.Small);
                 GUI.contentColor = Color.white;
             }
 
