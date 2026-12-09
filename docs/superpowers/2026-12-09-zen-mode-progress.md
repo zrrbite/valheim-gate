@@ -61,19 +61,45 @@ anything missing for a relaxed evening. That shapes phase 2.
 Designed 2026-12-09 (spec, "Phase 2") and started the same day at the owner's word, while milestone 1 is
 being played. Its verdict may still reshape this phase.
 
-- [ ] Pure journal: stages from world keys, quest progress from baselines, moments once each with a gap,
-      the per-character state's text format; unit-tested
-- [ ] The road lines checked against the catalogue and the saga's act table
-- [ ] Quest kinds against the game: Stat, Have (`A|B`), Tame, moment-like conditions
-- [ ] Moments: triggers, the once-per-character record, the gap, the raven or a quiet line
-- [ ] Per-character state in `Player.m_customData`
-- [ ] The ZEN page: the journal first, the toggles behind Settings
-- [ ] Self-check line for every name the journal uses
-- [ ] Build clean, tests ALL PASS; built, but **not installed while milestone 1 is being played**
+- [x] Pure journal (`RunMode/ZenJournal.cs`), unit-tested (`Tests/ZenJournalTests.cs`, 97 checks)
+- [x] The road lines checked against the catalogue (the Plains line was wrong; the later ones reworded)
+- [x] Quest kinds against the game: Stat, Picked, Have (`A|B`), Tame, Built, State, Condition
+- [x] Moments: triggers, the once-per-character record, the gap, the raven or a centre line
+- [x] Per-character state in `Player.m_customData` (`ICSYTW_zen_*`)
+- [x] The ZEN page: Journal and Settings sub-tabs, opening on the journal
+- [x] Self-check line for every name the journal uses
+- [x] Build clean, tests ALL PASS (commit `4bf3a89`); **not installed while milestone 1 is being played**
+
+Built 2026-12-09 by an implementing agent, reviewed by the orchestrator. Where it differs from the spec's first
+draft (the code, `ZenJournal.cs`, holds the list as built):
+
+- **About 60 quests**, with the owner's mid-build additions: gathering quests in every stage, and the saga's
+  HEARTH line borrowed into the Meadows and Black Forest (forage, raise a roof, a fire, something to cook on, a
+  proper meal, somewhere to wake, settle in, comfort, a chest, a pen of three, fishing skill 10).
+- **Picked** replaces `HarvestBerry`, `HarvestMushroom` and `HarvestCrop`: those stats come only from prefab
+  data (`Pickable.m_harvestStat`) the decompile cannot confirm, so the journal reads the game's per-item pick
+  count instead. `TamedPetting` rises only for animals that take no commands, so the gentle-hand moment also
+  watches `TamedCommand`.
+- **Road lines:** Plains corrected (fuling totems call Yagluth); Mistlands and Ashlands reworded to what the
+  catalogue confirms; "After" allows for the Frozen King.
+- **A stage opens with its own key or any later one**, so a skipped boss hides nothing.
+- **Moments:** nothing in a session's first minute; the raven only with tutorials on, never over the ocean,
+  and a centre line if he has not come in 20 s; god moments only for keys that appear during the session.
+- **Sunrise and sunset windows** are a tenth of the day each (day fraction 0.25-0.32 and 0.68-0.75).
+- Known limit: stat progress is per character, so stats earned on a non-Zen world after a quest opened count.
 
 ### What to play (milestone 2)
 
-Written when the phase is built.
+Installed together with phase 2b once milestone 1 has been played.
+
+1. `grep "Zen self-check" Player.log`: three lines; the third names every item, creature and stat, none failing.
+2. ZEN tab with Zen on: the journal first, with the road line and the open stages; the toggles under Settings.
+3. Do a few Meadows quests (50 wood, a fire, a bed): each says "Journal: ..." top-left and ticks on the page.
+4. Leave and come back, or relog: done quests stay done; half-done Stat quests keep their progress.
+5. Moments: the first sunrise outdoors, a fire at night sitting down, rain under a roof. Each once, never two
+   within ten minutes. A new biome: the raven, if tutorials are on.
+6. Fell Eikthyr: the Black Forest stage opens, the road line moves on, and a god moment comes.
+7. Bring back: which moments came and whether they felt kind or chatty; quests that would not tick.
 
 ## Phase 2b - Zen's powers
 
