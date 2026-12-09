@@ -51,6 +51,13 @@ namespace ICanShowYouTheWorld.RunMode
         private const string DefaultFinalBossKey = "defeated_fader";
 
         /// <summary>
+        /// The boss table's altars and keys, for Zen's powers (the Waystone's altars, MinBosses, the Waystone's
+        /// recharge, Packbrother's pack size): one table, so Zen and the saga cannot disagree about which gods exist.
+        /// </summary>
+        internal static IEnumerable<(string locName, string defeatKey)> BossTable =>
+            Bosses.Select(b => (b.locName, b.defeatKey));
+
+        /// <summary>
         /// Boon offered in slot 1 of a fresh run's FIRST offer. Stamina is what an early Valheim
         /// run is actually short of — everything from running away to chopping the opening chain's
         /// trees is gated on it — so the opening pick is steered there rather than left to the rng.
@@ -467,7 +474,15 @@ namespace ICanShowYouTheWorld.RunMode
             // Subscribed for the lifetime of the service; the handler no-ops while inactive.
             GameEvents.OnCharacterDied += OnCharacterDied;
 
-            _zen = new Zen(cfg, RunHoldsThisWorld, ReassertRunWorldModifiers);
+            // Zen's powers borrow the lightning effect the run wires into its own BoonEffects, and the run's
+            // StartRun pair that forces the legacy GM toggles off: Zen begins as fair as a saga does.
+            _zen = new Zen(cfg, RunHoldsThisWorld, ReassertRunWorldModifiers,
+                lightningFx: _items.Lightning,
+                forceGmOff: () =>
+                {
+                    ForceLegacyCheatsOff();
+                    ForceGodModeOff();
+                });
         }
 
         /// <summary>
@@ -498,6 +513,13 @@ namespace ICanShowYouTheWorld.RunMode
         // --- IRunService ---
 
         public bool IsRunActive => _active;
+
+        /// <summary>
+        /// The GM keys are dead (Cheat.cs's gate): while a run is live, as always, and while the loaded world is in Zen,
+        /// whose powers are pressed with the saga's keys, several of which the GM mod binds outside a run (Keypad 7 and 9,
+        /// Up). A saga-only build registers no GM keys, so this changes nothing there.
+        /// </summary>
+        public bool GmKeysGated => _active || (_zen != null && _zen.IsOn);
 
         /// <summary>Exposed for the HUD, which must hide reroll controls while frozen (see RunWindow).</summary>
         internal bool IsFrozen => _frozen;
@@ -2700,7 +2722,7 @@ namespace ICanShowYouTheWorld.RunMode
                 // whether to open itself (it does not on a Zen world), and a saved run resuming (Zen
                 // gives way first, so the run reads the world's own values). Its own try, so a fault
                 // in Zen never costs the run its tick.
-                try { _zen.Tick(WorldIdentifier()); }
+                try { _zen.Tick(WorldIdentifier(), dt); }
                 catch (Exception ex) { LogOnce("zen-tick", ex); }
 
                 TickInner(dt);

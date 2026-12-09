@@ -149,5 +149,67 @@ static class ShipFittingsTests
         Check.That(SagaWind.HornCooldownLeft(100f, 50f) == SagaWind.HornCooldownSeconds - 50f &&
                    SagaWind.HornCooldownLeft(50f + SagaWind.HornCooldownSeconds, 50f) == 0f,
                    "ten minutes to recover after a blow");
+
+        ZenPricingTests();
+    }
+
+    /// <summary>Zen's prices (phase 2b): materials for the sail, the hull and Fire-tar, coins for the horn and the Ward.</summary>
+    static void ZenPricingTests()
+    {
+        var none = new ShipFittingState();
+
+        // The saga's card is untouched by Zen's pricing existing.
+        var saga = ShipFittings.Offers(none, true, true);
+        Check.That(saga.All(o => o.Materials == null) && saga.Select(o => o.Price).SequenceEqual(new[] { 50, 50, 200, 100, 400 }),
+                   "the saga's card: coins only, its prices as they were, no materials on any line");
+
+        var zen = ShipFittings.Offers(none, fireTarTold: true, wardTold: true, pricing: FittingPricing.Zen);
+        Check.That(zen.Select(o => o.Kind).SequenceEqual(saga.Select(o => o.Kind)) && zen.Select(o => o.Tier).SequenceEqual(saga.Select(o => o.Tier)),
+                   "Zen's card has the saga's lines in the saga's order; only the prices differ");
+        Check.That(zen.All(o => o.Materials != null && o.Materials.Length > 0), "every Zen line carries its whole price as items");
+
+        bool Is(ShipFittingOffer o, params (string token, int amount)[] want) =>
+            o.Materials.Length == want.Length && o.Materials.Select(m => (m.token, m.amount)).SequenceEqual(want);
+
+        var sail = zen.First(o => o.Kind == FittingKind.Sail);
+        Check.That(sail.Price == 0 && Is(sail, ("$item_deerhide", 10)), "Zen's Sail I: 10 deer hide, no coins");
+        var hull = zen.First(o => o.Kind == FittingKind.Hull);
+        Check.That(hull.Price == 0 && Is(hull, ("$item_roundlog", 20), ("$item_resin", 20)), "Zen's Hull I: 20 corewood and 20 resin");
+        var horn = zen.First(o => o.Kind == FittingKind.WindHorn);
+        Check.That(horn.Price == 200 && Is(horn, (ShipFittings.CoinsToken, 200)), "the Wind-horn: 200 coins, as in the saga");
+        var ward = zen.First(o => o.Kind == FittingKind.Ward);
+        Check.That(ward.Price == 100 && Is(ward, (ShipFittings.CoinsToken, 100)), "Ward I: 100 coins");
+        var tar = zen.First(o => o.Kind == FittingKind.FireTar);
+        Check.That(tar.Price == 0 && Is(tar, ("$item_tar", 30)), "Fire-tar: 30 tar");
+
+        var two = ShipFittings.Offers(new ShipFittingState { Sail = 1, Hull = 1, Ward = 1 }, false, true, pricing: FittingPricing.Zen);
+        Check.That(Is(two.First(o => o.Kind == FittingKind.Sail), ("$item_trollhide", 10)) &&
+                   Is(two.First(o => o.Kind == FittingKind.Hull), ("$item_bronzenails", 40)) &&
+                   two.First(o => o.Kind == FittingKind.Ward).Price == 250,
+                   "tier II: 10 troll hide, 40 bronze nails, Ward II 250 coins");
+        var three = ShipFittings.Offers(new ShipFittingState { Sail = 2, Hull = 2, Ward = 2 }, false, true, pricing: FittingPricing.Zen);
+        Check.That(Is(three.First(o => o.Kind == FittingKind.Sail), ("$item_linenthread", 20)) &&
+                   Is(three.First(o => o.Kind == FittingKind.Hull), ("$item_ironnails", 40)) &&
+                   three.First(o => o.Kind == FittingKind.Ward).Price == 450,
+                   "tier III: 20 linen thread, 40 iron nails, Ward III 450 coins");
+
+        Check.That(!ShipFittings.Offers(none, false, false, pricing: FittingPricing.Zen).Any(o => o.Kind == FittingKind.Ward || o.Kind == FittingKind.FireTar),
+                   "the gates are the caller's: without them, no Ward and no Fire-tar on Zen's card");
+        Check.That(ShipFittings.Offers(none, true, true, saefari: true, pricing: FittingPricing.Zen).First(o => o.Kind == FittingKind.WindHorn).Price == 200 &&
+                   ShipFittings.Offers(new ShipFittingState { Sail = 2 }, false, pricing: FittingPricing.Zen).Any(o => o.Kind == FittingKind.Sail),
+                   "a Sæfari's discount and tier-above are a run's way: Zen's card ignores them");
+
+        var tokens = ShipFittings.ZenPriceTokens();
+        Check.That(tokens.Count == 9 && new[] { "$item_coins", "$item_deerhide", "$item_trollhide", "$item_linenthread", "$item_roundlog",
+                                                "$item_resin", "$item_bronzenails", "$item_ironnails", "$item_tar" }.All(tokens.Contains),
+                   "the self-check resolves every item Zen's prices name");
+
+        var pack = new System.Collections.Generic.Dictionary<string, int> { ["$item_roundlog"] = 25, ["$item_resin"] = 4 };
+        System.Func<string, int> count = t => pack.TryGetValue(t, out int n) ? n : 0;
+        Check.That(!ShipFittings.CanPay(hull.Materials, count) && ShipFittings.Progress(hull.Materials, count) == "20/20 corewood, 4/20 resin",
+                   "a price is shown as progress, capped at what is asked, and cannot be paid while any line is short");
+        pack["$item_resin"] = 20;
+        Check.That(ShipFittings.CanPay(hull.Materials, count), "and can be once every line is carried");
+        Check.That(!ShipFittings.CanPay(null, count) && ShipFittings.Progress(null, count) == "", "no price, nothing to pay or show");
     }
 }

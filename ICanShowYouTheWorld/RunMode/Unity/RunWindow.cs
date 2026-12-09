@@ -300,6 +300,15 @@ namespace ICanShowYouTheWorld.RunMode
 
         public void ToggleVisible()
         {
+            // Zen (phase 2b): with the menu shut, End first brings back a waiting boon offer, as it does in a run, and
+            // the menu stays shut; with nothing waiting it opens the menu as before. A card shown when the menu opens
+            // steps aside (see DrawZenHud), so the two never sit on top of each other.
+            if (!Visible && Service != null && _concrete != null && !_concrete.IsRunActive)
+            {
+                var powers = _concrete.Zen?.Powers;
+                if (powers != null && powers.RecallOffer()) return;
+            }
+
             Visible = !Visible;
             // End is also the waiting boon offer's door (2026-10-08): its card comes back with the window, and steps
             // aside with it. Called from Update, so which windows exist never changes part-way through an OnGUI frame.
@@ -516,11 +525,16 @@ namespace ICanShowYouTheWorld.RunMode
             }
 
             // The same door as the keys (RunService.ChooseFromCard), so a click and a key cannot disagree.
+            // Outside a run the only card is Zen's (phase 2b), whose door is its own.
             if (_pendingChoice >= 0)
             {
                 int choice = _pendingChoice;
                 _pendingChoice = -1;
-                try { _concrete?.ChooseFromCard(choice); }
+                try
+                {
+                    if (_concrete == null || _concrete.IsRunActive) _concrete?.ChooseFromCard(choice);
+                    else _concrete.Zen?.Powers?.ChooseFromCard(choice);
+                }
                 catch (Exception ex) { LogOnce("choose", ex); }
             }
 
@@ -768,6 +782,10 @@ namespace ICanShowYouTheWorld.RunMode
                         }
                         _lobbyWasVisible = Visible;
                     }
+
+                    // Zen's powers (phase 2b): the ability bar, the waiting flag and the offer card. After the menu's
+                    // visibility is settled for this pass, because an open menu stows the card.
+                    DrawZenHud(viewWidth);
 
                     if (Visible)
                     {
@@ -1246,6 +1264,96 @@ namespace ICanShowYouTheWorld.RunMode
             {
                 RunTheme.ShadowedLabel(new Rect(rect.x - 100f, lineY, StripWidth + 200f, 20f),
                     notice, _noticeStyle, RunTheme.AccentGoldBright);
+            }
+        }
+
+        // --- Zen's powers (outside a run) ---
+
+        /// <summary>
+        /// True while Zen's powers are up and no run is: UIManager must reach <see cref="Draw"/> for the ability bar and
+        /// the offer card even with every window shut. Never throws; a broken lookup reads as no.
+        /// </summary>
+        public bool ZenHudWanted
+        {
+            get
+            {
+                try
+                {
+                    var run = Service;
+                    return run != null && !run.IsRunActive && _concrete?.Zen?.Powers != null && _concrete.Zen.Powers.Active;
+                }
+                catch (Exception ex)
+                {
+                    LogOnce("zen-hud-wanted", ex);
+                    return false;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Zen's ability bar where the run's sits (top centre, with no strip above it), the waiting-offer flag under it,
+        /// and the offer card. Phase 2b: the same bar and card as the run's, drawn from Zen's engine.
+        /// </summary>
+        private void DrawZenHud(float viewWidth)
+        {
+            var powers = _concrete?.Zen?.Powers;
+            var engine = powers?.Engine;
+            if (engine == null) return;
+
+            // The menu and a card are never up together: both sit in the middle of the screen. Decided at Layout, the
+            // first pass, so every later pass of the frame agrees which windows exist; the offer waits under its flag,
+            // and the helm's card closes (Shift+E brings it back).
+            if (Visible && Event.current != null && Event.current.type == EventType.Layout)
+            {
+                if (engine.OfferShown) powers.StowOffer();
+                if (powers.FittingCardOpen) powers.CloseFittingCard();
+            }
+
+            // Where the run's strip would be, so the bar lands where the run's does, one strip higher. Homeward always
+            // sits after the held actives; the Wind-horn after it once bought.
+            var anchor = new Rect((viewWidth - StripWidth) * 0.5f, 4f - StripHeight, StripWidth, StripHeight);
+            string key = BoonKeys.KeyLabel(SagaKey.Homeward);
+            string hornKey = BoonKeys.KeyLabel(SagaKey.WindHorn);
+            bool horn = powers.WindHornOwned;
+            float barHeight = DrawAbilitySlots(engine, null, anchor, horn ? 2 : 1, (slot, i) =>
+            {
+                if (i == 0)
+                {
+                    float left = powers.HomewardCooldown;
+                    int secs = Mathf.CeilToInt(left);
+                    DrawTimedSlot(slot, left, powers.HomewardCooldownSeconds, $"{key} Homeward", $"{key} Homeward {secs / 60}:{secs % 60:00}");
+                }
+                else
+                {
+                    float left = powers.WindHornCooldown;
+                    DrawTimedSlot(slot, left, SagaWind.HornCooldownSeconds, $"{hornKey} Wind-horn", $"{hornKey} Wind-horn {left:0}s");
+                }
+            });
+
+            if (!engine.OfferShown && engine.OffersWaiting > 0)
+            {
+                string flag = engine.OffersWaiting == 1 ? "Boon offer waits  ·  End" : $"{engine.OffersWaiting} boon offers wait  ·  End";
+                RunTheme.ShadowedLabel(new Rect(anchor.x - 100f, anchor.yMax + 2f + barHeight, StripWidth + 200f, 20f), flag,
+                    _noticeStyle, RunTheme.AccentGoldBright);
+            }
+
+            // The helm's card and the boon offer are never up together (ZenPowers.OpenFittingCard, TickFittingCard), so
+            // they share the offer's window, place and fade, as the run's do.
+            bool fitCard = powers.FittingCardOpen && powers.FittingCard.Count > 0;
+            bool card = !fitCard && engine.OfferShown && engine.CurrentOffer.Count > 0;
+            UpdateOfferFadeState(fitCard ? powers.FittingCard.Count : card ? engine.CurrentOffer.Count : 0);
+            if (!card && !fitCard) return;
+
+            float alpha = Mathf.Clamp01((Time.realtimeSinceStartup - _offerShownAt) / OfferFadeSeconds);
+            GUI.color = new Color(1f, 1f, 1f, alpha);
+            try
+            {
+                _offerRect = GUILayout.Window(OfferWindowId, _offerRect, fitCard ? (GUI.WindowFunction)DrawZenFittingCard : DrawZenOffer,
+                    GUIContent.none, RunTheme.Panel, GUILayout.Width(OfferWidth), GUILayout.Height(OfferHeight));
+            }
+            finally
+            {
+                GUI.color = Color.white;
             }
         }
 
@@ -2617,20 +2725,30 @@ namespace ICanShowYouTheWorld.RunMode
             var boons = run.Boons;
             if (boons == null) return 0f;
 
+            // The Wind-horn is no boon - it is bought at the helm - but it is pressed like one, so it
+            // sits at the end of the same bar.
+            bool horn = _concrete != null && _concrete.WindHornOwned;
+            return DrawAbilitySlots(boons, run, strip, horn ? 1 : 0, (slot, i) => DrawHornSlot(slot));
+        }
+
+        /// <summary>
+        /// The bar itself, for one engine: the run's, or Zen's with <paramref name="run"/> null (phase 2b). After the held
+        /// actives come <paramref name="extraSlots"/> slots that are not boons (the run's Wind-horn; Zen's Homeward),
+        /// each drawn by <paramref name="drawExtra"/> with its rect and its index among them.
+        /// </summary>
+        private float DrawAbilitySlots(BoonEngine boons, IRunService run, Rect strip, int extraSlots, Action<Rect, int> drawExtra)
+        {
             var actives = new List<HeldBoon>();
             foreach (var h in boons.Held)
             {
                 if (!h.Def.IsPassive) actives.Add(h);
             }
 
-            // The Wind-horn is no boon - it is bought at the helm - but it is pressed like one, so it
-            // sits at the end of the same bar.
-            bool horn = _concrete != null && _concrete.WindHornOwned;
-            if (actives.Count == 0 && !horn) return 0f;
+            if (actives.Count == 0 && extraSlots <= 0) return 0f;
 
             const float slotW = 116f;
             const float slotH = 20f;
-            float totalW = (actives.Count + (horn ? 1 : 0)) * slotW;
+            float totalW = (actives.Count + Mathf.Max(0, extraSlots)) * slotW;
             float x = strip.x + (strip.width - totalW) * 0.5f;
             float y = strip.yMax + 2f;
 
@@ -2643,7 +2761,7 @@ namespace ICanShowYouTheWorld.RunMode
                 // state is the element it is set to. The Skald's three songs are switches too: always
                 // ready, and the one being sung says so.
                 bool song = BoonEffects.IsSongBoon(h.Def.Id);
-                bool sung = song && run.IsSung(h.Def.Id);
+                bool sung = song && run != null && run.IsSung(h.Def.Id);
                 bool toggle = h.Def.Id == ElementalBoonId || song;
                 bool ready = toggle || (h.CooldownRemaining <= 0f
                     && (h.Def.CooldownSeconds > 0f || h.Charges > 0));
@@ -2662,7 +2780,7 @@ namespace ICanShowYouTheWorld.RunMode
                 if (!ready && h.Def.CooldownSeconds > 0f)
                 {
                     // Over the cooldown that actually started: a tempered Mending cools from 60 s, not the card's 90.
-                    float started = h.Def.Id == "shaman" ? WayRules.MendingCooldown(run.DefeatedBosses) : h.Def.CooldownSeconds;
+                    float started = h.Def.Id == "shaman" && run != null ? WayRules.MendingCooldown(run.DefeatedBosses) : h.Def.CooldownSeconds;
                     float remaining01 = Mathf.Clamp01(h.CooldownRemaining / started);
                     RunTheme.Radialish(slot, remaining01);
                 }
@@ -2672,7 +2790,7 @@ namespace ICanShowYouTheWorld.RunMode
 
                 string key = ShortActivationKey(h.Def.Id);
                 string state = song ? (sung ? "sung" : "")
-                    : toggle ? (run.BowElement ?? "lightning")
+                    : toggle ? (run?.BowElement ?? "lightning")
                     : h.CooldownRemaining > 0f
                     ? $"{h.CooldownRemaining:0}s"
                     : h.Def.CooldownSeconds <= 0f ? $"x{h.Charges}" : "";
@@ -2681,7 +2799,8 @@ namespace ICanShowYouTheWorld.RunMode
                 GUI.Label(slot, $"{key} {h.Def.Display} {state}".TrimEnd(), style);
             }
 
-            if (horn) DrawHornSlot(new Rect(x + actives.Count * slotW, y, slotW - 4f, slotH));
+            for (int j = 0; j < extraSlots; j++)
+                drawExtra?.Invoke(new Rect(x + (actives.Count + j) * slotW, y, slotW - 4f, slotH), j);
 
             return slotH + 4f;
         }
@@ -2690,15 +2809,24 @@ namespace ICanShowYouTheWorld.RunMode
         private void DrawHornSlot(Rect slot)
         {
             float left = _concrete.WindHornCooldown;
+            DrawTimedSlot(slot, left, SagaWind.HornCooldownSeconds, "[\u2191] Wind-horn", $"[\u2191] Wind-horn {left:0}s");
+        }
+
+        /// <summary>
+        /// A slot that is not a boon but is pressed like one, on a cooldown: green and gold when ready, wiped while
+        /// cooling. The run's Wind-horn and, in Zen, Homeward and Zen's own horn.
+        /// </summary>
+        private static void DrawTimedSlot(Rect slot, float left, float full, string readyLabel, string coolingLabel)
+        {
             bool ready = left <= 0f;
 
             Color bg = ready
                 ? new Color(RunTheme.CompleteGreen.r, RunTheme.CompleteGreen.g, RunTheme.CompleteGreen.b, 0.35f)
                 : new Color(RunTheme.PanelFill.r, RunTheme.PanelFill.g, RunTheme.PanelFill.b, 0.9f);
             GUI.DrawTexture(slot, RunTheme.Solid(bg));
-            if (!ready) RunTheme.Radialish(slot, Mathf.Clamp01(left / SagaWind.HornCooldownSeconds));
+            if (!ready) RunTheme.Radialish(slot, Mathf.Clamp01(left / full));
             RunTheme.Frame(slot, ready ? RunTheme.AccentGold : RunTheme.PanelBorder);
-            GUI.Label(slot, ready ? "[\u2191] Wind-horn" : $"[\u2191] Wind-horn {left:0}s", ready ? RunTheme.Ready : RunTheme.Small);
+            GUI.Label(slot, ready ? readyLabel : coolingLabel, ready ? RunTheme.Ready : RunTheme.Small);
         }
 
         /// <summary>
@@ -3449,9 +3577,20 @@ namespace ICanShowYouTheWorld.RunMode
             GUI.DragWindow();
         }
 
-        private void DrawOfferBody()
+        private void DrawOfferBody() => DrawOfferBody(Service?.Boons);
+
+        /// <summary>Zen's offer: the same card, dealt by the powers' engine (phase 2b). Drawn only outside a run.</summary>
+        private void DrawZenOffer(int id)
         {
-            var boons = Service?.Boons;
+            try { DrawOfferBody(_concrete?.Zen?.Powers?.Engine); }
+            catch (Exception ex) { LogOnce("zen-offer", ex); }
+
+            GUI.DragWindow();
+        }
+
+        /// <summary>The boon offer card for one engine: the run's, or Zen's. The card reads the same either way.</summary>
+        private void DrawOfferBody(BoonEngine boons)
+        {
             if (boons == null) return;
 
             var offer = boons.CurrentOffer;
@@ -3511,9 +3650,33 @@ namespace ICanShowYouTheWorld.RunMode
             if (card == null || card.Count == 0) return;
             int coins = _concrete.CoinsCarried;
 
+            DrawFittingCardBody(card, coins, _concrete.FittedSummary, o => $"{o.Price} coins", o => coins >= o.Price);
+        }
+
+        /// <summary>Zen's helm card (phase 2b): the same card, priced in materials and coins by the powers.</summary>
+        private void DrawZenFittingCard(int id)
+        {
+            try
+            {
+                var powers = _concrete?.Zen?.Powers;
+                var card = powers?.FittingCard;
+                if (card != null && card.Count > 0)
+                    DrawFittingCardBody(card, powers.CoinsCarried, powers.FittedSummary, powers.PriceProgress, powers.CanAfford);
+            }
+            catch (Exception ex) { LogOnce("zen-fitting-card", ex); }
+
+            GUI.DragWindow();
+        }
+
+        /// <summary>
+        /// The helm's card for one owner: the run's, priced in coins, or Zen's, whose <paramref name="price"/> line is what
+        /// each fitting still wants. <paramref name="affordable"/> greens the line that can be bought now.
+        /// </summary>
+        private void DrawFittingCardBody(IReadOnlyList<ShipFittingOffer> card, int coins, string fitted,
+                                         Func<ShipFittingOffer, string> price, Func<ShipFittingOffer, bool> affordable)
+        {
             GUILayout.Label("FIT OUT THE SHIP", RunTheme.Header);
             GUI.contentColor = RunTheme.TextMuted;
-            string fitted = _concrete.FittedSummary;
             GUILayout.Label($"You carry {coins} coins." + (string.IsNullOrEmpty(fitted) ? "" : $"   Fitted: {fitted}"),
                 RunTheme.Small);
             GUI.contentColor = Color.white;
@@ -3532,8 +3695,8 @@ namespace ICanShowYouTheWorld.RunMode
                 GUILayout.Label(card[i].Name, RunTheme.Body);
                 GUILayout.EndHorizontal();
 
-                GUI.contentColor = coins >= card[i].Price ? RunTheme.CompleteGreen : RunTheme.TextMuted;
-                GUILayout.Label($"{card[i].Price} coins", RunTheme.Small);
+                GUI.contentColor = affordable(card[i]) ? RunTheme.CompleteGreen : RunTheme.TextMuted;
+                GUILayout.Label(price(card[i]), RunTheme.Small);
                 GUI.contentColor = Color.white;
                 GUILayout.Label(card[i].Effect, RunTheme.Body);
                 GUILayout.FlexibleSpace();

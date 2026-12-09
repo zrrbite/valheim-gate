@@ -121,6 +121,9 @@ namespace ICanShowYouTheWorld.Core
         float ZenMoveStaminaRate { get; set; }
         float ZenStaminaRegenRate { get; set; }
         float ZenMomentMinutes { get; set; }
+        float ZenHomewardCooldownMinutes { get; set; }
+        float ZenResourceRate { get; set; }
+        float ZenToolDamage { get; set; }
 
         // === Debug & System ===
         bool EnableDebugMode { get; set; }
@@ -377,6 +380,14 @@ namespace ICanShowYouTheWorld.Core
         // Zen moments (the short lines that come unasked) come at most once in this many minutes.
         // 0 is no gap; a negative number switches them off.
         [SerializeField] private float zenMomentMinutes = 10f;
+        // Zen's powers (phase 2b). Homeward to the claimed bed, free, at most once in this many minutes.
+        [SerializeField] private float zenHomewardCooldownMinutes = 5f;
+        // Plenty: every drop multiplied by this (the world's ResourceRate key, given back when Zen goes off). Below 1 is
+        // read as 1: at 0 the world would drop nothing.
+        [SerializeField] private float zenResourceRate = 2f;
+        // Keen tools: axes and pickaxes hit trees and rock this many times as hard. With the weapon boons the product
+        // stops at x2.5; below 1 is read as 1.
+        [SerializeField] private float zenToolDamage = 2f;
 
         // === Debug & System ===
         [SerializeField] private bool enableDebugMode = false;
@@ -483,6 +494,9 @@ namespace ICanShowYouTheWorld.Core
         public float ZenMoveStaminaRate { get => zenMoveStaminaRate; set => zenMoveStaminaRate = value; }
         public float ZenStaminaRegenRate { get => zenStaminaRegenRate; set => zenStaminaRegenRate = value; }
         public float ZenMomentMinutes { get => zenMomentMinutes; set => zenMomentMinutes = value; }
+        public float ZenHomewardCooldownMinutes { get => zenHomewardCooldownMinutes; set => zenHomewardCooldownMinutes = value; }
+        public float ZenResourceRate { get => zenResourceRate; set => zenResourceRate = value; }
+        public float ZenToolDamage { get => zenToolDamage; set => zenToolDamage = value; }
 
         public bool EnableDebugMode { get => enableDebugMode; set => enableDebugMode = value; }
         public bool EnableDebugLogs { get => enableDebugLogs; set => enableDebugLogs = value; }

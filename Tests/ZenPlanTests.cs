@@ -16,6 +16,7 @@ static class ZenPlanTests
     static readonly ZenNumbers Numbers = new ZenNumbers
     {
         CarryWeight = 2f, Food = 0.5f, Stamina = 0.5f, MoveStamina = 0.5f, StaminaRegen = 1.5f,
+        Resource = 2f, ToolDamage = 2f,
     };
 
     static IEnumerable<string> AllIds => ZenPlan.Toggles.Select(t => t.Id);
@@ -26,15 +27,22 @@ static class ZenPlanTests
 
     static void TogglesTests()
     {
-        Check.That(ZenPlan.Toggles.Count == 8, "Zen has eight toggles");
+        Check.That(ZenPlan.Toggles.Count == 10, "Zen has ten toggles (Plenty and Keen tools since phase 2b)");
         Check.That(ZenPlan.Toggles.All(t => t.DefaultOn), "every Zen toggle is on by default");
-        Check.That(ZenPlan.Toggles.Select(t => t.Id).Distinct().Count() == 8, "toggle ids are unique");
+        Check.That(ZenPlan.Toggles.Select(t => t.Id).Distinct().Count() == 10, "toggle ids are unique");
         Check.That(ZenPlan.Toggles.All(t => !string.IsNullOrEmpty(t.Label) &&
                                             !string.IsNullOrEmpty(ZenPlan.Describe(t.Id, Numbers))),
             "every toggle has a label and a description");
 
         var defaults = ZenPlan.ReadToggles(null, null);
-        Check.That(defaults.Count == 8 && defaults.Values.All(v => v), "no saved toggles reads as all on");
+        Check.That(defaults.Count == 10 && defaults.Values.All(v => v), "no saved toggles reads as all on");
+
+        var phase1 = ZenPlan.ReadToggles(
+            new List<string> { ZenPlan.Peace, ZenPlan.SoftDeath, ZenPlan.OpenPortals, ZenPlan.LightPack,
+                               ZenPlan.UnwornTools, ZenPlan.LongMeals, ZenPlan.EasyBreath, ZenPlan.KindWeather },
+            new List<bool> { true, true, true, true, true, true, true, false });
+        Check.That(phase1[ZenPlan.Plenty] && phase1[ZenPlan.KeenTools] && !phase1[ZenPlan.KindWeather],
+            "a phase-1 state file reads the new toggles at their default, on, and keeps its own choices");
 
         var read = ZenPlan.ReadToggles(new List<string> { ZenPlan.Peace, "fromthefuture", ZenPlan.LongMeals },
                                        new List<bool> { false, false });
@@ -47,6 +55,12 @@ static class ZenPlanTests
             "and follows the config when it changes");
         Check.That(ZenPlan.Describe(ZenPlan.LongMeals, Numbers) == "Food lasts twice as long.",
             "Long meals: food rate 0.5 is food lasting twice as long");
+        Check.That(ZenPlan.Describe(ZenPlan.Plenty, Numbers) == "Trees, stone, ore and creatures give twice as much.",
+            "Plenty's line is built from the configured number");
+        Check.That(ZenPlan.Describe(ZenPlan.KeenTools, Numbers) == "Axes and pickaxes hit trees and rock twice as hard.",
+            "Keen tools' line is built from the configured number");
+        Check.That(ZenPlan.Describe(ZenPlan.KeenTools, new ZenNumbers { ToolDamage = 0.5f }) == "Axes and pickaxes hit as they always have.",
+            "and says so plainly when the config asks for no more than the tools' own");
     }
 
     static void WritesTests()
@@ -83,6 +97,23 @@ static class ZenPlanTests
         var weather = ZenPlan.WritesFor(ZenPlan.KindWeather, Numbers);
         Check.That(weather.Count == 1 && Has(weather, "NoHeavySnow", ZenKeyKind.Flag), "Kind weather: NoHeavySnow flag");
 
+        var plenty = ZenPlan.WritesFor(ZenPlan.Plenty, Numbers);
+        Check.That(plenty.Count == 1 && Has(plenty, "ResourceRate", ZenKeyKind.Rate, 2f), "Plenty: ResourceRate x2");
+        Check.That(Has(ZenPlan.WritesFor(ZenPlan.Plenty, new ZenNumbers { Resource = 3f }), "ResourceRate", ZenKeyKind.Rate, 3f),
+            "Plenty follows the config");
+        Check.That(Has(ZenPlan.WritesFor(ZenPlan.Plenty, new ZenNumbers { Resource = 0f }), "ResourceRate", ZenKeyKind.Rate, 1f) &&
+                   Has(ZenPlan.WritesFor(ZenPlan.Plenty, new ZenNumbers { Resource = float.NaN }), "ResourceRate", ZenKeyKind.Rate, 1f),
+            "Plenty never writes less than the game's own rate: at 0 the drop tables would roll nothing");
+        Check.That(ZenPlan.Describe(ZenPlan.Plenty, new ZenNumbers { Resource = 0.5f }) == "Trees, stone, ore and creatures give what they always have.",
+            "and says so when the config asks for no more");
+
+        Check.That(ZenPlan.WritesFor(ZenPlan.KeenTools, Numbers).Count == 0, "Keen tools writes no world key: it is the player's tools");
+        Check.That(ZenPlan.ToolFactor(true, Numbers) == 2f && ZenPlan.ToolFactor(false, Numbers) == 1f,
+            "Keen tools' factor is the config's while on, 1 while off");
+        Check.That(ZenPlan.ToolFactor(true, new ZenNumbers { ToolDamage = 0.25f }) == 1f &&
+                   ZenPlan.ToolFactor(true, new ZenNumbers { ToolDamage = float.NaN }) == 1f,
+            "Keen tools never weakens a tool, whatever the config says");
+
         var custom = ZenPlan.WritesFor(ZenPlan.EasyBreath,
             new ZenNumbers { Stamina = 0.25f, MoveStamina = 0.75f, StaminaRegen = 2f });
         Check.That(Has(custom, "StaminaRate", ZenKeyKind.Rate, 0.25f) && Has(custom, "MoveStaminaRate", ZenKeyKind.Rate, 0.75f) &&
@@ -93,9 +124,9 @@ static class ZenPlanTests
         Check.That(negative[0].Multiplier == 0f, "a negative configured number is floored at 0");
 
         var all = ZenPlan.Writes(AllIds, Numbers);
-        Check.That(all.Count == 12, "all eight toggles write twelve keys");
-        Check.That(all.Select(w => w.Key).Distinct().Count() == 12, "no two toggles write the same key");
-        Check.That(ZenPlan.AllKeyNames().Count == 12 && ZenPlan.AllKeyNames().All(k => all.Any(w => w.Key == k)),
+        Check.That(all.Count == 13, "all ten toggles write thirteen keys");
+        Check.That(all.Select(w => w.Key).Distinct().Count() == 13, "no two toggles write the same key");
+        Check.That(ZenPlan.AllKeyNames().Count == 13 && ZenPlan.AllKeyNames().All(k => all.Any(w => w.Key == k)),
             "the self-check's key list is exactly what the toggles write");
 
         Check.That(ZenPlan.Writes(new[] { "fromthefuture" }, Numbers).Count == 0, "an unknown toggle id writes nothing");

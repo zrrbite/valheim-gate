@@ -51,6 +51,7 @@ static class TestMain
         RunCoinsTests.Run();
         ZenPlanTests.Run();
         ZenJournalTests.Run();
+        ZenBoonsTests.Run();
         Console.WriteLine(Check.Failures == 0 ? "ALL PASS" : $"{Check.Failures} FAILURES");
         return Check.Failures == 0 ? 0 : 1;
     }

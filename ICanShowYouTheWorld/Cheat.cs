@@ -448,8 +448,11 @@ namespace ICanShowYouTheWorld
                         gateRunService = Core.ModBootstrap.GetService<Services.IRunService>();
                     }
 
-                    if (gateRunService == null || !gateRunService.IsRunActive) return true; // GM mode: everything allowed
-                    return key == KeyCode.F1 || key == KeyCode.End;                        // run mode: UI toggles only
+                    // Zen gates them too (2026-12-09): its powers are pressed with the saga's keys, and the GM
+                    // mod binds several of them outside a run (Keypad 7 and 9, Up). GmKeysGated is IsRunActive
+                    // during a run.
+                    if (gateRunService == null || !gateRunService.GmKeysGated) return true; // GM mode: everything allowed
+                    return key == KeyCode.F1 || key == KeyCode.End;                         // run or Zen: UI toggles only
                 }
                 catch
                 {

@@ -197,15 +197,7 @@ namespace ICanShowYouTheWorld.RunMode
             // Actives used to be exempt so that a second Waystone pick could buy another charge,
             // but with four of them in the pool that exemption turned most offers into a list of
             // things the player already owned. Waystone earns its charges from boss kills instead.
-            var heldIds = new HashSet<string>(held.Select(h => h.Def.Id));
-            var options = pool
-                .Where(d => !heldIds.Contains(d.Id))
-                .Where(d => d.MinBosses <= DefeatedBosses)
-                // The wheel is Odin's. A way's kit is taught at the graves, never dealt.
-                .Where(d => d.ClassId == null)
-                // Nor a card a held boon already covers: it would change nothing.
-                .Where(d => d.CoveredBy == null || !d.CoveredBy.Any(heldIds.Contains))
-                .ToList();
+            var options = Dealable();
             if (options.Count == 0) return;
 
             // The pin takes slot 0 and is removed from the draw pool, so the two random options
@@ -243,6 +235,29 @@ namespace ICanShowYouTheWorld.RunMode
             stowed = false;
             firstOfferMade = true;
         }
+
+        /// <summary>
+        /// What the wheel may deal right now, in pool order: <see cref="CreateOffer"/>'s own filter, kept in one place
+        /// so <see cref="CanDeal"/> cannot disagree with it.
+        /// </summary>
+        private List<BoonDefinition> Dealable()
+        {
+            var heldIds = new HashSet<string>(held.Select(h => h.Def.Id));
+            return pool
+                .Where(d => !heldIds.Contains(d.Id))
+                .Where(d => d.MinBosses <= DefeatedBosses)
+                // The wheel is Odin's. A way's kit is taught at the graves, never dealt.
+                .Where(d => d.ClassId == null)
+                // Nor a card a held boon already covers: it would change nothing.
+                .Where(d => d.CoveredBy == null || !d.CoveredBy.Any(heldIds.Contains))
+                .ToList();
+        }
+
+        /// <summary>
+        /// True when an offer dealt now would have something on it. Zen asks before dealing for a quest done: when the
+        /// pool has run dry, the quest gives its journal line and nothing more (the spec, phase 2b).
+        /// </summary>
+        public bool CanDeal => Dealable().Count > 0;
 
         /// <summary>
         /// Grants a boon outright, without an offer. Returns false if the id is unknown or already

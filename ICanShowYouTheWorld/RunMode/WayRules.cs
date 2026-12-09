@@ -19,6 +19,16 @@ namespace ICanShowYouTheWorld.RunMode
         /// damage card adds nothing.</summary>
         public static bool WeaponCeilingReached(IEnumerable<float> factors) => RawProduct(factors) > WeaponCeiling;
 
+        /// <summary>
+        /// What the chop and pickaxe channels are multiplied by: the weapon product times Zen's Keen tools factor, under
+        /// the same ceiling (docs/superpowers/specs/2026-12-09-zen-mode-design.md, phase 2b). A factor below 1 (or NaN)
+        /// is read as 1, so with no Keen tools this is exactly <paramref name="weaponProduct"/>.
+        /// </summary>
+        /// <param name="weaponProduct">The capped product, <see cref="WeaponProduct"/>. Once that is at the ceiling,
+        /// the tool channels are too.</param>
+        public static float ToolProduct(float weaponProduct, float toolFactor) =>
+            Math.Min(WeaponCeiling, weaponProduct * (toolFactor >= 1f ? toolFactor : 1f));
+
         private static float RawProduct(IEnumerable<float> factors)
         {
             float p = 1f;

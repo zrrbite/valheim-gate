@@ -1,9 +1,18 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace ICanShowYouTheWorld.RunMode
 {
     public enum FittingKind { Sail, Hull, FireTar, WindHorn, Ward }
+
+    /// <summary>
+    /// How the helm's card prices a fitting. <see cref="Coins"/> is the saga's, gold for everything. <see cref="Zen"/>
+    /// (docs/superpowers/specs/2026-12-09-zen-mode-design.md, phase 2b) asks materials for the sail, the hull and
+    /// Fire-tar, and coins for the horn and the Ward: coins are scarce outside the saga, and gathering by hand is the
+    /// point of a calm world (the owner: "lets let some upgrades take x amount of mats").
+    /// </summary>
+    public enum FittingPricing { Coins, Zen }
 
     /// <summary>What a run has fitted. Belongs to the RUN, not to a ship - see <see cref="ShipFittings"/>.</summary>
     public sealed class ShipFittingState
@@ -32,9 +41,18 @@ namespace ICanShowYouTheWorld.RunMode
     {
         public FittingKind Kind;
         public int Tier;
+
+        /// <summary>The price in coins. Under <see cref="FittingPricing.Zen"/> it is 0 for a line priced in materials.</summary>
         public int Price;
         public string Name;
         public string Effect;
+
+        /// <summary>
+        /// The whole price as items, by the game's shared name (<c>$item_*</c>), the shape HaldorVoice's ReforgePrice uses.
+        /// Set by <see cref="FittingPricing.Zen"/> only, coins included as <c>$item_coins</c> so one payment path pays
+        /// every line; null under the saga's pricing, which pays <see cref="Price"/>.
+        /// </summary>
+        public (string token, int amount, string label)[] Materials;
     }
 
     /// <summary>
@@ -69,6 +87,55 @@ namespace ICanShowYouTheWorld.RunMode
 
         /// <summary>How often the ward strikes, in seconds.</summary>
         public const float WardPulseSeconds = 3f;
+
+        // --- Zen's prices (phase 2b). Every token is in docs/catalog/game-catalog.md, section 5. ---
+
+        public const string CoinsToken = "$item_coins";
+
+        /// <summary>Sail I-III: deer hide (the Meadows), troll hide (the Black Forest), linen thread (the Plains' flax,
+        /// spun on a wheel that wants the artisan table, so after Moder).</summary>
+        private static readonly (string token, int amount, string label)[][] ZenSailPrices =
+        {
+            new[] { ("$item_deerhide", 10, "deer hide") },
+            new[] { ("$item_trollhide", 10, "troll hide") },
+            new[] { ("$item_linenthread", 20, "linen thread") },
+        };
+
+        /// <summary>Hull I-III: corewood and resin (the Black Forest's pines), bronze nails (after the Elder), iron nails
+        /// (the Swamp's crypts).</summary>
+        private static readonly (string token, int amount, string label)[][] ZenHullPrices =
+        {
+            new[] { ("$item_roundlog", 20, "corewood"), ("$item_resin", 20, "resin") },
+            new[] { ("$item_bronzenails", 40, "bronze nails") },
+            new[] { ("$item_ironnails", 40, "iron nails") },
+        };
+
+        /// <summary>Fire-tar: tar, from the Plains' pits, long in hand by the time the Queen falls and it is offered.</summary>
+        private static readonly (string token, int amount, string label)[] ZenFireTarPrice = { ("$item_tar", 30, "tar") };
+
+        /// <summary>Every item Zen's prices name, once each: what the self-check resolves.</summary>
+        public static List<string> ZenPriceTokens()
+        {
+            var tokens = new List<string> { CoinsToken };
+            foreach (var tier in ZenSailPrices.Concat(ZenHullPrices).Concat(new[] { ZenFireTarPrice }))
+                foreach (var p in tier)
+                    if (!tokens.Contains(p.token)) tokens.Add(p.token);
+            return tokens;
+        }
+
+        /// <summary>True when every line of <paramref name="price"/> is carried, by <paramref name="count"/> (a token's count).</summary>
+        public static bool CanPay((string token, int amount, string label)[] price, Func<string, int> count)
+        {
+            if (price == null || count == null) return false;
+            return price.All(p => count(p.token) >= p.amount);
+        }
+
+        /// <summary>"4/10 deer hide, 20/20 resin": the PriceProgress pattern the saga's speakers show.</summary>
+        public static string Progress((string token, int amount, string label)[] price, Func<string, int> count)
+        {
+            if (price == null || count == null) return string.Empty;
+            return string.Join(", ", price.Select(p => $"{Math.Min(count(p.token), p.amount)}/{p.amount} {p.label}").ToArray());
+        }
 
         public static int MaxTier(FittingKind kind) =>
             kind == FittingKind.FireTar || kind == FittingKind.WindHorn ? 1 : 3;
@@ -124,10 +191,17 @@ namespace ICanShowYouTheWorld.RunMode
         /// effect is stated at the tier her ship will sail at, and no tier III is offered for Sail, Hull or Ward - II already
         /// sails at III, so III would be a purchase that changes nothing on the water.
         /// </summary>
-        public static List<ShipFittingOffer> Offers(ShipFittingState state, bool fireTarTold, bool wardTold = false, bool saefari = false)
+        /// <param name="pricing">
+        /// <see cref="FittingPricing.Zen"/> prices the lines for a calm world (see <see cref="ShipFittingOffer.Materials"/>): the lines, their
+        /// order and their gates are the saga's, so Zen passes its own gates in <paramref name="fireTarTold"/> and
+        /// <paramref name="wardTold"/>. The Sæfari's discount is a run's way and does not apply.
+        /// </param>
+        public static List<ShipFittingOffer> Offers(ShipFittingState state, bool fireTarTold, bool wardTold = false, bool saefari = false,
+                                                    FittingPricing pricing = FittingPricing.Coins)
         {
             var offers = new List<ShipFittingOffer>();
             state = state ?? new ShipFittingState();
+            if (pricing == FittingPricing.Zen) saefari = false;
 
             // The tier an effect is stated at: the one bought, or for the Sæfari the one above it (capped at the top).
             int Shown(int t) => saefari ? WayRules.SeaShipTier(t) : t;
@@ -198,7 +272,38 @@ namespace ICanShowYouTheWorld.RunMode
             if (saefari)
                 foreach (var o in offers) o.Price = WayRules.SaefariPrice(o.Price);
 
+            if (pricing == FittingPricing.Zen)
+                foreach (var o in offers) PriceForZen(o);
+
             return offers;
+        }
+
+        /// <summary>
+        /// One line, repriced for Zen: the sail, the hull and Fire-tar in materials (<see cref="ShipFittingOffer.Price"/>
+        /// 0), the horn and the Ward in the saga's coins. Either way <see cref="ShipFittingOffer.Materials"/> holds the
+        /// whole price.
+        /// </summary>
+        private static void PriceForZen(ShipFittingOffer o)
+        {
+            switch (o.Kind)
+            {
+                case FittingKind.Sail:
+                    o.Materials = ZenSailPrices[Math.Max(1, Clamp(o.Tier, ZenSailPrices.Length)) - 1];
+                    o.Price = 0;
+                    break;
+                case FittingKind.Hull:
+                    o.Materials = ZenHullPrices[Math.Max(1, Clamp(o.Tier, ZenHullPrices.Length)) - 1];
+                    o.Price = 0;
+                    break;
+                case FittingKind.FireTar:
+                    o.Materials = ZenFireTarPrice;
+                    o.Price = 0;
+                    break;
+                default:
+                    // The Wind-horn and the Ward keep the saga's coin prices: 200, and 100 / 250 / 450.
+                    o.Materials = new[] { (CoinsToken, o.Price, "coins") };
+                    break;
+            }
         }
 
         /// <summary>

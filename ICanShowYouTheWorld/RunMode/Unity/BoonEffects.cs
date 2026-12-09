@@ -361,11 +361,25 @@ namespace ICanShowYouTheWorld.RunMode
         //
         // The ONE owner of a held block's damage (2026-10-08): anything else that writes a held block - Thor's bow's
         // element and its Moder tempering - writes through RebaseWeapon, or the next refresh undoes it.
-        private readonly WeaponOriginals<ItemDrop.ItemData.SharedData, HitData.DamageTypes> _weaponOriginals =
-            new WeaponOriginals<ItemDrop.ItemData.SharedData, HitData.DamageTypes>(
-                shared => DamageHelpers.Copy(shared.m_damages),
-                (shared, damages) => shared.m_damages = damages,
-                DamageHelpers.Scaled);
+        //
+        // Built in the constructor since Zen's Keen tools (2026-12-09): its scaling reads the tools-only factor, an
+        // instance field, which a field initializer cannot reach. With that factor at 1, as in every run, ScaleDamage
+        // is DamageHelpers.Scaled exactly.
+        private readonly WeaponOriginals<ItemDrop.ItemData.SharedData, HitData.DamageTypes> _weaponOriginals;
+
+        /// <summary>
+        /// Zen's Keen tools: a factor on the chop and pickaxe channels alone, on top of the weapon product and under the
+        /// same ceiling (WayRules.ToolProduct). 1 means none, and a run's instance never changes it, so a run scales its
+        /// weapons exactly as it did before Zen existed.
+        /// </summary>
+        private float _toolFactor = 1f;
+
+        /// <summary>
+        /// A Zen instance, which holds only general boons (ZenBoons). Its full unwind leaves alone the way effects that
+        /// live in STATIC slots or on the player's status effects (Guard's OnGuard, the Hunter's hush, Tide-borne,
+        /// Forge-skin): Zen never applies them, and taking them down would take a live run's down with them.
+        /// </summary>
+        private readonly bool _generalOnly;
 
         private struct PugilistSnapshot
         {
@@ -424,8 +438,13 @@ namespace ICanShowYouTheWorld.RunMode
             Func<int> defeatedBossCount = null, Action<Skills.SkillType, float> loanSkill = null,
             Action<string, int> grantItem = null, Func<GameObject> lightningFx = null,
             Func<bool, bool> setFreeBuild = null, Func<int, string> stepBowElement = null,
-            Action resetBowElement = null)
+            Action resetBowElement = null, bool generalOnly = false)
         {
+            _weaponOriginals = new WeaponOriginals<ItemDrop.ItemData.SharedData, HitData.DamageTypes>(
+                shared => DamageHelpers.Copy(shared.m_damages),
+                (shared, damages) => shared.m_damages = damages,
+                ScaleDamage);
+            _generalOnly = generalOnly;
             _heldBoons = heldBoons ?? (() => Array.Empty<HeldBoon>());
             _undefeatedBossLocations = undefeatedBossLocations ?? (() => Enumerable.Empty<string>());
             _defeatedBossCount = defeatedBossCount ?? (() => 0);
@@ -864,18 +883,20 @@ namespace ICanShowYouTheWorld.RunMode
                 // The Smiðr's ballista and Forge-skin: a networked object and a status effect of ours, which nothing
                 // else would ever take down.
                 SafeInvoke(TakeDownWatchPosts);
-                SafeInvoke(UnapplyForgeSkin);
+                if (!_generalOnly) SafeInvoke(UnapplyForgeSkin);
                 SafeInvoke(TakeDownFieldForge);
                 SafeInvoke(EndSeaLegs);
                 SafeInvoke(EndBulwark);
                 SafeInvoke(EndSongs);
                 // The Hunter's hush has no ttl, so a run that ended on a path where the held-boon
                 // loop threw would otherwise leave the player quiet for the rest of the session.
-                SafeInvoke(UnapplyHunterHush);
+                // Not for a general-only (Zen) instance: these are static slots and the player's own status
+                // effects, which only a run's way puts there (see _generalOnly).
+                if (!_generalOnly) SafeInvoke(UnapplyHunterHush);
                 // And Guard, likewise: a permanent status effect of ours that nothing else would ever take off.
-                SafeInvoke(UnapplyGuard);
+                if (!_generalOnly) SafeInvoke(UnapplyGuard);
                 // And Tide-borne, the Sæfari's: the same kind of thing, the same reasoning.
-                SafeInvoke(UnapplyTideBorne);
+                if (!_generalOnly) SafeInvoke(UnapplyTideBorne);
                 // Pugilist is run baseline rather than a held boon, so the held-boon loop above
                 // never reaches it — unwind it here so weapon stamina costs always come back.
                 SafeInvoke(UnapplyPugilist);
@@ -1108,8 +1129,45 @@ namespace ICanShowYouTheWorld.RunMode
         {
             if (!_weaponMultipliers.Remove(boonId)) return;
 
-            if (_weaponMultipliers.Count == 0) UnapplyWeaponMultipliers();
+            // With Keen tools on, the last weapon boon going still leaves the tools' factor to hold.
+            if (_weaponMultipliers.Count == 0 && _toolFactor == 1f) UnapplyWeaponMultipliers();
             else RefreshWeaponDamage();
+        }
+
+        /// <summary>
+        /// Sets Zen's Keen tools factor (1 for none) and rewrites what is held. Called by Zen once a second, so a tool
+        /// equipped later is boosted at the next poll. A factor below 1, or NaN, is read as 1.
+        /// </summary>
+        public void SetToolFactor(float factor)
+        {
+            float f = factor >= 1f ? factor : 1f;
+            bool changed = f != _toolFactor;
+            _toolFactor = f;
+
+            if (_weaponMultipliers.Count == 0 && _toolFactor == 1f)
+            {
+                // Nothing multiplies any more: every block back to its own numbers. Only when it changed, so an idle
+                // poll with Keen tools off costs nothing.
+                if (changed) UnapplyWeaponMultipliers();
+                return;
+            }
+            RefreshWeaponDamage();
+        }
+
+        /// <summary>
+        /// A held block's damage at <paramref name="product"/>: every channel times the weapon product, and the chop
+        /// and pickaxe channels times the tools' product instead (WayRules.ToolProduct). With no tools factor this
+        /// is DamageHelpers.Scaled itself, which is all a run ever uses.
+        /// </summary>
+        private HitData.DamageTypes ScaleDamage(HitData.DamageTypes original, float product)
+        {
+            var scaled = DamageHelpers.Scaled(original, product);
+            if (_toolFactor == 1f) return scaled;
+
+            float tools = WayRules.ToolProduct(product, _toolFactor);
+            scaled.m_chop = original.m_chop * tools;
+            scaled.m_pickaxe = original.m_pickaxe * tools;
+            return scaled;
         }
 
         /// <summary>
@@ -1127,7 +1185,8 @@ namespace ICanShowYouTheWorld.RunMode
         internal void RefreshWeaponDamage()
         {
             var inventory = Player.m_localPlayer?.GetInventory();
-            if (inventory == null || _weaponMultipliers.Count == 0) return;
+            // Keen tools (Zen) is a factor too, though no boon holds it; a run's is always 1.
+            if (inventory == null || (_weaponMultipliers.Count == 0 && _toolFactor == 1f)) return;
 
             // Capped (2026-10-08): Sharpened, Glass Cannon, Stoker, Reckless, Forge-fed and Fury held together
             // reached about x4.5. See WayRules.WeaponCeiling.
@@ -1235,7 +1294,11 @@ namespace ICanShowYouTheWorld.RunMode
             // Sea Legs holds frost at Resistant for its window, and that is the whole of how it
             // keeps the cold off: Player.UpdateEnvStatusEffects never applies Cold or Freezing to a
             // player whose frost modifier is Resistant (verified in the 1.0.16 IL).
-            if (_damageModBoons.Contains("coldblood") || _damageModBoons.Contains("sealegs")) RaiseToResistant(ref mods.m_frost);
+            // Zen's Kind weather holds the same claim, the same way (2026-12-09): it wrote the slot itself before, a
+            // second writer on this struct beside the boons' snapshot, which is how two restores corrupt each other.
+            if (_damageModBoons.Contains("coldblood") || _damageModBoons.Contains("sealegs") ||
+                _damageModBoons.Contains(KindWeatherClaim))
+                RaiseToResistant(ref mods.m_frost);
             if (_damageModBoons.Contains("fireblood")) RaiseToResistant(ref mods.m_fire);
 
             // The physical three. Thick-skinned and Hardshell (2026-09-27) each claim one; Shield
@@ -1298,6 +1361,30 @@ namespace ICanShowYouTheWorld.RunMode
                 case HitData.DamageModifier.Ignore: return 8;
                 default: return 3;
             }
+        }
+
+        /// <summary>The claim Zen's Kind weather holds on the frost slot. No boon has this id.</summary>
+        internal const string KindWeatherClaim = "zen-kindweather";
+
+        /// <summary>
+        /// Zen's Kind weather, held every frame: frost raised to Resistant while <paramref name="on"/>, which is the whole
+        /// of "no cold" (Player.UpdateEnvStatusEffects skips Cold and Freezing for a frost-resistant player). Held rather
+        /// than set once for Sea Legs' reason: a respawn hands back a Player with vanilla modifiers, and the claim has to
+        /// follow it. Off gives the slot back through the one snapshot, with every other claim still standing.
+        /// </summary>
+        public void HoldFrostClaim(bool on)
+        {
+            if (!on)
+            {
+                if (_damageModBoons.Contains(KindWeatherClaim)) UnapplyDamageModifier(KindWeatherClaim);
+                return;
+            }
+
+            var player = Player.m_localPlayer;
+            if (player == null) return;   // dead or loading; the respawn is a new Player, claimed on its first frame
+
+            if (!_damageModBoons.Contains(KindWeatherClaim) || !ReferenceEquals(_damageModOwner, player))
+                ApplyDamageModifier(KindWeatherClaim);
         }
 
         /// <summary>Puts the pristine modifiers back and forgets every claim on them.</summary>
@@ -1502,6 +1589,8 @@ namespace ICanShowYouTheWorld.RunMode
         {
             _weaponOriginals.RestoreAll();
             _weaponMultipliers.Clear();
+            // Keen tools goes with the rest: Zen sets it again on its next poll if it is still wanted.
+            _toolFactor = 1f;
             WeaponCeilingReached = false;
         }
 

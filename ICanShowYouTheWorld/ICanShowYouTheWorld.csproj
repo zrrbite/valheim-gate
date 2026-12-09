@@ -404,6 +404,8 @@
     <Compile Include="RunMode\Unity\Zen.cs" />
     <Compile Include="RunMode\ZenJournal.cs" />
     <Compile Include="RunMode\Unity\ZenJournalService.cs" />
+    <Compile Include="RunMode\ZenBoons.cs" />
+    <Compile Include="RunMode\Unity\ZenPowers.cs" />
   </ItemGroup>
   <ItemGroup>
     <Folder Include="Assets\" />

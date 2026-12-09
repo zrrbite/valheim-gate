@@ -127,7 +127,9 @@ namespace ICanShowYouTheWorld
             // reach Draw when the saga is waiting to be offered. Without this clause the auto-open
             // could never fire: the one state it exists for is exactly the state this early return
             // was written to skip.
-            if (!visible && !runActive && !runWindow.Visible && !runWindow.LobbyWanted) return;
+            // Zen's powers (2026-12-09) draw an ability bar and an offer card outside a run, so a calm world must reach
+            // Draw too.
+            if (!visible && !runActive && !runWindow.Visible && !runWindow.LobbyWanted && !runWindow.ZenHudWanted) return;
 
             // Scale the whole GUI, which sizes fonts along with the windows —
             // IMGUI is otherwise pure pixels and shrinks as resolution grows.

@@ -21,6 +21,9 @@ namespace ICanShowYouTheWorld.Services
         /// <summary>True while a run is in progress.</summary>
         bool IsRunActive { get; }
 
+        /// <summary>True while the GM mod's keys must be dead: a run is live, or the world is in Zen.</summary>
+        bool GmKeysGated { get; }
+
         /// <summary>Wall-clock seconds elapsed in the current run (0 when inactive).</summary>
         float ElapsedSeconds { get; }
 

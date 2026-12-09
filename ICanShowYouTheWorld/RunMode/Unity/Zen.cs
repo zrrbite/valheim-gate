@@ -93,13 +93,9 @@ namespace ICanShowYouTheWorld.RunMode
         /// <summary>A world save has BEGUN since the restore, so the save that finishes next carries it.</summary>
         private bool _saveBegunSinceOff;
 
-        // --- Kind weather, player-side ---
-        // The Player whose frost modifier was raised, tracked by reference: a respawn is a new Player
-        // built from the prefab with vanilla modifiers, and a destroyed one compares == null, so
-        // identity is ReferenceEquals and "is it still alive" is Unity's ==.
-        private Player _frostOwner;
-        private HitData.DamageModifier _frostOriginal;
-        private bool _frostRaised;
+        // Kind weather's frost is a claim inside the powers' BoonEffects since phase 2b (HoldFrostClaim): it was
+        // written here, a second writer on the player's damage modifiers beside the boons' one snapshot, and two
+        // writers on one value corrupt each other. Wet is still taken off here.
 
         private static readonly FieldInfo UnderRoofField = FindUnderRoof();
         private readonly HashSet<string> _loggedFailures = new HashSet<string>();
@@ -110,12 +106,22 @@ namespace ICanShowYouTheWorld.RunMode
         /// <summary>The road, the quests and the moments (phase 2). Ticked only while Zen is on.</summary>
         private readonly ZenJournalService _journal;
 
-        public Zen(IConfiguration cfg, Func<bool> runHoldsWorld, Action reassertRun)
+        /// <summary>
+        /// Zen's powers (phase 2b): the saga's boons, the starting Packbrother, Homeward, Keen tools and the frost
+        /// claim. Up while Zen is on; unwound FIRST on every way out, before the world keys go back.
+        /// </summary>
+        private readonly ZenPowers _powers;
+
+        /// <param name="lightningFx">SagaItems' lightning effect, which the powers' BoonEffects asks for.</param>
+        /// <param name="forceGmOff">The legacy GM toggles off, as StartRun does; run when Zen comes on.</param>
+        public Zen(IConfiguration cfg, Func<bool> runHoldsWorld, Action reassertRun,
+                   Func<GameObject> lightningFx = null, Action forceGmOff = null)
         {
             _cfg = cfg;
             _runHoldsWorld = runHoldsWorld ?? (() => false);
             _reassertRun = reassertRun;
             _journal = new ZenJournalService(cfg);
+            _powers = new ZenPowers(cfg, _journal, lightningFx, forceGmOff);
             HookWorldSaves();
         }
 
@@ -130,6 +136,9 @@ namespace ICanShowYouTheWorld.RunMode
         /// <summary>The journal, for the ZEN page. Its view is empty until Zen has been on for a poll.</summary>
         public ZenJournalService Journal => _journal;
 
+        /// <summary>The powers, for the offer card and the ability bar. Never null; <see cref="ZenPowers.Active"/> says whether they are up.</summary>
+        public ZenPowers Powers => _powers;
+
         public bool IsToggleOn(string id) => id != null && _toggles.TryGetValue(id, out bool on) && on;
 
         /// <summary>The numbers the comfort toggles use, from the config.</summary>
@@ -142,6 +151,8 @@ namespace ICanShowYouTheWorld.RunMode
             n.Stamina = _cfg.ZenStaminaRate;
             n.MoveStamina = _cfg.ZenMoveStaminaRate;
             n.StaminaRegen = _cfg.ZenStaminaRegenRate;
+            n.Resource = _cfg.ZenResourceRate;
+            n.ToolDamage = _cfg.ZenToolDamage;
             return n;
         }
 
@@ -149,9 +160,9 @@ namespace ICanShowYouTheWorld.RunMode
 
         /// <summary>
         /// Every frame, run or no run. Notices a world arriving or leaving by its identity changing
-        /// (there is no event for it), and keeps Kind weather's player-side half in place.
+        /// (there is no event for it), and keeps Kind weather's player-side half and the powers going.
         /// </summary>
-        public void Tick(string world)
+        public void Tick(string world, float dt)
         {
             if (world == null)
             {
@@ -186,6 +197,15 @@ namespace ICanShowYouTheWorld.RunMode
             }
 
             TickKindWeather();
+
+            // The powers come up with Zen (Begin is idempotent, and a Begin that failed is tried again), and are
+            // ticked every frame: their engine, their effects, their keys and their once-a-second poll.
+            try
+            {
+                _powers.Begin();
+                _powers.Tick(dt, ZenPlan.ToolFactor(IsToggleOn(ZenPlan.KeenTools), Numbers()), IsToggleOn(ZenPlan.KindWeather));
+            }
+            catch (Exception ex) { LogOnce("zen-powers", ex); }
 
             // The journal's own try as well as the one inside it: a fault there must never cost the
             // world its calm.
@@ -230,6 +250,9 @@ namespace ICanShowYouTheWorld.RunMode
             _on = true;
             Debug.Log(Tag + $"Zen switched on for '{_worldName}': {EnabledLabels()}.");
             Say("The world grows calm.");
+
+            try { _powers.Begin(); }
+            catch (Exception ex) { LogOnce("zen-powers-begin", ex); }
         }
 
         /// <summary>"Let the world be wild again".</summary>
@@ -255,7 +278,7 @@ namespace ICanShowYouTheWorld.RunMode
             Refusal = null;
             if (!_on) return;
 
-            if (id == ZenPlan.KindWeather && !on) UnapplyFrost();
+            // Kind weather's frost and Keen tools follow the toggles on the powers' next frame and poll.
 
             if (!_mods.RestoreAll())
             {
@@ -267,6 +290,8 @@ namespace ICanShowYouTheWorld.RunMode
             {
                 // The world is back as it was and nothing new was written; the file still holds the
                 // previous set and its originals, which match the world, so the next load is safe.
+                // Zen is off now, so its powers go too.
+                _powers.Unwind("Zen could not write its file");
                 _on = false;
                 Refusal = "Zen could not write its file, so it switched off. See Player.log.";
                 return;
@@ -283,13 +308,39 @@ namespace ICanShowYouTheWorld.RunMode
         public bool SwitchOffForSaga(out bool wasOn)
         {
             wasOn = _on;
-            if (!_on && !_mods.HoldsOriginals) return true;
+            if (!_on && !_mods.HoldsOriginals)
+            {
+                // Nothing is up when Zen is off, but the saga is about to read the character: make sure.
+                _powers.Unwind("a saga begins on this world");
+                return true;
+            }
+            // SwitchOff unwinds the powers before it gives the world back, and returns only after both: the run
+            // reads weapons, fields and skills next, and must find the character's own.
             return SwitchOff("a saga begins on this world");
         }
 
         // --- World arrival and departure ---
 
+        /// <summary>
+        /// A world arrived. Zen reads its state (<see cref="SettleWorld"/>); then, the same frame and before a saga
+        /// could resume, the powers come up if the world is calm, and otherwise any skill loans this character
+        /// carries from a calm world are given back.
+        /// </summary>
         private void EnterWorld(string world)
+        {
+            try { SettleWorld(world); }
+            finally
+            {
+                try
+                {
+                    if (_on) _powers.Begin();
+                    else _powers.GiveBackCarried();
+                }
+                catch (Exception ex) { LogOnce("zen-powers-enter", ex); }
+            }
+        }
+
+        private void SettleWorld(string world)
         {
             // Taken up first, so a fault below cannot make this retry every frame.
             _world = world;
@@ -300,7 +351,6 @@ namespace ICanShowYouTheWorld.RunMode
             _offFilePending = false;
             _saveBegunSinceOff = false;
             Refusal = null;
-            ForgetFrost();
             _journal.Reset();
 
             LogSelfCheck();
@@ -355,9 +405,11 @@ namespace ICanShowYouTheWorld.RunMode
 
         private void LeaveWorld()
         {
-            // A world flickering out and back must not leave a raised frost modifier recorded as the
-            // player's own; a world truly gone took the Player with it, which UnapplyFrost allows for.
-            UnapplyFrost();
+            // The powers first, as on every exit: a world flickering out and back must not leave a boon's
+            // loan recorded as the player's own. A world truly gone took the Player with it; what was lent
+            // went to disk with it, beside the loans' originals, and the next world without Zen gives it back.
+            try { _powers.Unwind("the world is gone"); }
+            catch (Exception ex) { LogOnce("zen-powers-leave", ex); }
 
             // The logout save is synchronous and begins before the world goes away, so a save that
             // began after the restore has, by now, carried it to disk.
@@ -419,7 +471,10 @@ namespace ICanShowYouTheWorld.RunMode
         /// </summary>
         private bool SwitchOff(string why)
         {
-            UnapplyFrost();
+            // The powers FIRST: every effect, then the skill loans, then the world keys below. A saga that begins
+            // next would otherwise capture boosted weapons and skills as the character's originals.
+            try { _powers.Unwind(why); }
+            catch (Exception ex) { LogOnce("zen-powers-unwind", ex); }
 
             _mods.ExportOriginalsByName(out var names, out var values);
             if (!_mods.RestoreAll())
@@ -455,62 +510,21 @@ namespace ICanShowYouTheWorld.RunMode
         // --- Kind weather ---
 
         /// <summary>
-        /// Frost resistance and drying off. The game skips Cold and Freezing for a player whose frost
-        /// modifier is SlightlyResistant or better (Player.UpdateEnvStatusEffects), so raising the one
-        /// slot to Resistant is the whole of "no cold". Wet is taken off only under a roof, where the
-        /// game itself stops re-adding it, so the two never fight frame by frame.
+        /// Kind weather's drying off. Wet is taken off only under a roof, where the game itself stops
+        /// re-adding it, so the two never fight frame by frame. The frost half (the game skips Cold and
+        /// Freezing for a frost-resistant player, Player.UpdateEnvStatusEffects) is the powers'
+        /// claim on the player's damage modifiers: BoonEffects.HoldFrostClaim, held every frame.
         /// </summary>
         private void TickKindWeather()
         {
-            if (!IsToggleOn(ZenPlan.KindWeather))
-            {
-                UnapplyFrost();
-                return;
-            }
+            if (!IsToggleOn(ZenPlan.KindWeather)) return;
 
             var player = Player.m_localPlayer;
             if (player == null) return;   // dead or loading; the respawn is a new Player
 
-            if (!ReferenceEquals(player, _frostOwner))
-            {
-                _frostOwner = player;
-                _frostRaised = false;
-            }
-
-            var frost = player.m_damageModifiers.m_frost;
-            if (BoonEffects.Protection(frost) < BoonEffects.Protection(HitData.DamageModifier.Resistant))
-            {
-                if (!_frostRaised)
-                {
-                    _frostOriginal = frost;
-                    _frostRaised = true;
-                }
-                player.m_damageModifiers.m_frost = HitData.DamageModifier.Resistant;
-            }
-
             var seman = player.GetSEMan();
             if (seman != null && seman.HaveStatusEffect(SEMan.s_statusEffectWet) && UnderRoof(player))
                 seman.RemoveStatusEffect(SEMan.s_statusEffectWet, quiet: true);
-        }
-
-        /// <summary>Puts the frost slot back, if it is still the Player Zen raised and still at what Zen set.</summary>
-        private void UnapplyFrost()
-        {
-            var owner = _frostOwner;
-            bool raised = _frostRaised;
-            ForgetFrost();
-
-            // Unity's ==: a destroyed Player reads as null, and its replacement has vanilla modifiers.
-            if (!raised || owner == null) return;
-
-            if (owner.m_damageModifiers.m_frost == HitData.DamageModifier.Resistant)
-                owner.m_damageModifiers.m_frost = _frostOriginal;
-        }
-
-        private void ForgetFrost()
-        {
-            _frostOwner = null;
-            _frostRaised = false;
         }
 
         /// <summary>

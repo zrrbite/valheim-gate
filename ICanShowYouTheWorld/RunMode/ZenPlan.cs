@@ -46,6 +46,12 @@ namespace ICanShowYouTheWorld.RunMode
         public float Stamina = 0.5f;
         public float MoveStamina = 0.5f;
         public float StaminaRegen = 1.5f;
+
+        /// <summary>Plenty's ResourceRate: every drop multiplied (phase 2b).</summary>
+        public float Resource = 2f;
+
+        /// <summary>Keen tools' factor on the chop and pickaxe channels of what is held (phase 2b).</summary>
+        public float ToolDamage = 2f;
     }
 
     /// <summary>
@@ -68,7 +74,11 @@ namespace ICanShowYouTheWorld.RunMode
         public const string EasyBreath = "easybreath";
         public const string KindWeather = "kindweather";
 
-        /// <summary>The eight toggles, in the order the page lists them. All on by default.</summary>
+        // Phase 2b (the owner: "When we harvest stuff, wood etc, lets get 2 for every drop. More dmg on tools.").
+        public const string Plenty = "plenty";
+        public const string KeenTools = "keentools";
+
+        /// <summary>The ten toggles, in the order the page lists them. All on by default.</summary>
         public static readonly IReadOnlyList<ZenToggle> Toggles = new List<ZenToggle>
         {
             new ZenToggle { Id = Peace,       Label = "Peace",        DefaultOn = true },
@@ -79,6 +89,8 @@ namespace ICanShowYouTheWorld.RunMode
             new ZenToggle { Id = LongMeals,   Label = "Long meals",   DefaultOn = true },
             new ZenToggle { Id = EasyBreath,  Label = "Easy breath",  DefaultOn = true },
             new ZenToggle { Id = KindWeather, Label = "Kind weather", DefaultOn = true },
+            new ZenToggle { Id = Plenty,      Label = "Plenty",       DefaultOn = true },
+            new ZenToggle { Id = KeenTools,   Label = "Keen tools",   DefaultOn = true },
         };
 
         /// <summary>
@@ -125,6 +137,14 @@ namespace ICanShowYouTheWorld.RunMode
                         : $"Stamina costs {Fraction(n.Stamina)}.";
                 case KindWeather:
                     return "No cold or freezing, dry off under a roof, no deep snow.";
+                case Plenty:
+                    return AtLeastOne(n.Resource) > 1f
+                        ? $"Trees, stone, ore and creatures give {Times(AtLeastOne(n.Resource))} as much."
+                        : "Trees, stone, ore and creatures give what they always have.";
+                case KeenTools:
+                    return ToolFactor(true, n) > 1f
+                        ? $"Axes and pickaxes hit trees and rock {Times(ToolFactor(true, n))} as hard."
+                        : "Axes and pickaxes hit as they always have.";
                 default:
                     return "";
             }
@@ -146,7 +166,10 @@ namespace ICanShowYouTheWorld.RunMode
             return writes;
         }
 
-        /// <summary>One toggle's writes. Kind weather's frost and Wet are player-side and not here.</summary>
+        /// <summary>
+        /// One toggle's writes. Kind weather's frost and Wet are player-side and not here, and Keen tools
+        /// writes no world key at all: its factor is the player's weapons' (<see cref="ToolFactor"/>).
+        /// </summary>
         public static List<ZenWrite> WritesFor(string id, ZenNumbers numbers)
         {
             var n = numbers ?? new ZenNumbers();
@@ -181,9 +204,27 @@ namespace ICanShowYouTheWorld.RunMode
                 case KindWeather:
                     w.Add(Flag(id, "NoHeavySnow"));
                     break;
+                case Plenty:
+                    // Never below 1: at 0 the game's drop tables roll nothing at all (DropTable.GetDropList).
+                    w.Add(Rate(id, "ResourceRate", AtLeastOne(n.Resource)));
+                    break;
             }
             return w;
         }
+
+        /// <summary>
+        /// Keen tools' factor on the chop and pickaxe channels: the configured number while the toggle is
+        /// on, 1 while it is off. Never below 1, because the toggle promises MORE damage, and NaN reads as
+        /// 1. The x2.5 ceiling on the product with the weapon boons is WayRules.ToolProduct's.
+        /// </summary>
+        public static float ToolFactor(bool on, ZenNumbers numbers)
+        {
+            if (!on) return 1f;
+            return AtLeastOne((numbers ?? new ZenNumbers()).ToolDamage);
+        }
+
+        /// <summary>A factor that promises MORE: below 1, or NaN, it is 1.</summary>
+        private static float AtLeastOne(float f) => f >= 1f ? f : 1f;
 
         /// <summary>Every key name any toggle can write, once each: what the self-check resolves.</summary>
         public static List<string> AllKeyNames()
