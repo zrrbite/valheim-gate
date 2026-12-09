@@ -3,7 +3,7 @@ namespace ICanShowYouTheWorld
 {
     public static class ModVersion
     {
-        public const string VERSION = "1.0.32-run.2026-12-09c";
+        public const string VERSION = "1.0.32-run.2026-12-09d";
 
         /// <summary>
         /// Which flavour this DLL is: <c>"dev"</c> (the saga with its dev mode, plus the old GM cheat
