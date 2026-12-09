@@ -132,6 +132,47 @@ check was permanently false and passive boons silently vanished on every
 death. `ReferenceEquals` is the correct tool when caching Unity objects
 across destruction.
 
+### Destroying a networked object outside ZNetScene (found in play, 2026-11-01)
+
+The thane, Thjalfi and the other speakers were sent away with a plain
+`UnityEngine.Object.Destroy` on a body that carries a `ZNetView`. The game
+registers every view with `ZNetScene` in `Awake` (`AddInstance`), and
+`ZNetView.OnDestroy` never unregisters it, so the dead view stays in
+`m_instances` with its ZDO alive. The first frame that ZDO is outside the
+active area, `ZNetScene.RemoveObjects` resets the ZDO on the dead view and
+throws on its `gameObject` before it reaches `m_instances.Remove` — and from
+then on it throws every frame on the null ZDO, so nothing loads or unloads
+until the world is reloaded. In play: a dev storm released and a clock push
+into evening dismissed Thjalfi and the thane within ten seconds of each other,
+and `Player.log` took ten thousand `NullReferenceException`s from
+`ZNetScene.Update` in eight minutes.
+
+Fixed in `1.0.21-run.2026-11-01b`: `NetObjects.Destroy` goes through
+`ZNetScene.Destroy` whenever the object has a view, and the three `Dismiss`
+methods and Emberskin's borrowed flames use it. The rule: **a GameObject with
+a `ZNetView` is destroyed through `ZNetScene.instance.Destroy`, never
+`Object.Destroy`.** The probe-and-discard sites that destroy an instance whose
+view has no ZDO are fine — an unregistered view is exactly what they discard.
+
+### Game enums are numbers in our DLL (Valheim 1.0.32, 2026-12-09)
+
+1.0.32 inserted `defeated_queen`, `defeated_fader` and `defeated_frozenking` into the MIDDLE of `GlobalKeys`,
+moving every later value up by 3. The C# compiler copies an enum member's value into the calling assembly, so a
+mod built against 1.0.21 that named `GlobalKeys.KilledTroll` would, on 1.0.32, silently ask for a different key,
+and `check_refs` (which resolves member references, not constants) reports 0 of 900 either way. Nothing broke:
+the mod names none of the moved members, and the run save's world-modifier originals (stored as ints) all sit
+before the insertion. Two rules came out of it: **rebuild after every game update even when check_refs is
+clean**, and **never persist a game enum as an int** (Zen's state file stores key names).
+
+### Peace and EventRate 0 (Zen, 2026-12-09)
+
+`EventRate` reads like a frequency and is an interval multiplier: `RandEventSystem.UpdateRandomEvent` rolls a raid
+every `interval x rate` with chance `chance / rate`. 0 stops the raid roll, which is guarded by `rate > 0`, but
+not the "standalone" event loop beside it: there, 0 makes the interval 0 and divides the chance by zero, so any
+standalone event would fire the moment its keys allowed. Zen's Peace therefore writes x1000 (a raid roll about once
+in 750 hours, at a thousandth of the chance). Found by the implementing agent's read of the decompile, before any
+play.
+
 ### Other confirmed-and-fixed findings
 
 - `ToggleGodMode()` as a force-off primitive **granted a buff**: it also

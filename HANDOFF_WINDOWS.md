@@ -17,6 +17,51 @@ Standing context for the Windows side:
 
 ---
 
+## 2026-12-09 - RESULT (Windows): Valheim 1.0.32 and Zen mode phase 1 - built and installed here (`1.0.32-run.2026-12-09`)
+
+Steam moved the game to **1.0.32 and Unity 6000.0.85** on 2026-11-30, which unpatched it (the mod did not load).
+Rebuilt here by the build script's recipe, Unity libraries included (bepinex `6000.0.85.zip`); check_refs 0 of 900
+against 1.0.32. **Full install done**; every injection verified, the entry-point marker present. Badge
+`SAGA v1.0.32-run.2026-12-09 · DEV`. Not launched yet.
+
+- **The build also carries Zen mode phase 1** (spec `docs/superpowers/specs/2026-12-09-zen-mode-design.md`; what to
+  play in `docs/superpowers/2026-12-09-zen-mode-progress.md`). First reads: `grep "Saga self-check" Player.log` at a
+  run start (no new MISSING; watch Act VIII's god line, since 1.0.32 added a `defeated_frozenking` key) and
+  `grep "Zen self-check" Player.log` on entering any world.
+- **The 1.0.32 diff** (61 files) touches nothing the saga calls, but it inserted three boss keys into the middle of
+  `GlobalKeys`; CLAUDE.md and the build notes have why that was harmless here and what to never do.
+- **A play session on 2026-11-15 went unrecorded:** two hours on `...11-01b` as a Smiðr, self-check 54 / 1 / 0, no
+  exceptions, no dismissal in the log. Verdicts from it still to come from the owner.
+- **Committed and pushed 2026-12-09:** the dismissal fix, 1.0.32's assemblies, Zen, the docs, then the build (tagged
+  `1.0.32-run.2026-12-09`, milestone `saga/zen-phase-1`). The 1.0.21 builds were never committed and their local
+  tags (on the wrong commit) were dropped; RESUME says why. **The Mac can pull and deploy.**
+
+---
+
+## 2026-11-01 - RESULT (Windows): Valheim 1.0.21 - rebuilt and installed here (`1.0.21-run.2026-11-01`)
+
+Steam moved the game to 1.0.21 on 2026-10-29 and the installer refused `...10-15` (built for 1.0.20), so the update
+was done on this box, by the build script's own recipe: check_refs 0 of 900 (`CheckRefs.cs` compiled with Visual
+Studio's Roslyn csc; there is no mono here), Unity still 6000.0.75, the four game assemblies refreshed in `libraries/`,
+the reference assembly re-patched with the bundled Patcher, the prefix moved to 1.0.21, `build_windows.sh --release`,
+then the full install. **No source change.** The 1.0.20-to-1.0.21 decompile diff (41 files) touches nothing the saga
+calls; CLAUDE.md has the summary. **The Mac needs this build deployed** once Steam updates it there.
+
+- **First reading of `...10-15` here (2026-10-20, Valheim 1.0.20):** `Saga self-check: 54 OK, 1 FALLBACK, 0 MISSING`,
+  the FALLBACK being the Deep North's stand-in tale; no `Unknown` names; no exceptions in the whole session. Every
+  line the test plan names read OK (the troll head, 8 altars, 33 keys, 6 sea creatures, the ward's spark, way
+  effects, the watch-post, 47 quest items). Played: the Act I opening as a Hunter with the dev keys. Item verdicts
+  not reported yet.
+- **First launch on 1.0.21 (2026-11-01):** `Saga self-check: 54 OK, 1 FALLBACK, 0 MISSING`, the same FALLBACK as before; no `Unknown` names, no exceptions at start. Game 1.0.21, Unity 6000.0.75f1.
+- **Found and fixed the same evening (`1.0.21-run.2026-11-01b`):** 25 minutes into a Húskarl-then-Hunter run on Hrimberg,
+  `ZNetScene.Update` began throwing `NullReferenceException` every frame (10,699 in eight minutes; the world stops
+  loading and unloading until it is reloaded). Cause: the speakers' `Dismiss` used a plain `Object.Destroy` on a
+  networked body, which the game never unregisters; a dev storm released plus the clock pushed into evening dismissed
+  Thjalfi and the thane together, and the first of them to leave the active area tripped it. `NetObjects.Destroy` now
+  goes through `ZNetScene.Destroy`; the three speakers and Emberskin's flames use it. Staged; `-ModOnly` install.
+  Reload the world after the fix; the run's own save is unaffected. The build notes have the anatomy.
+---
+
 ## 2026-10-15 - TASK: Valheim 1.0.20 - FULL install (`1.0.20-run.2026-10-15`)
 
 **Staged.** Badge `1.0.20-run.2026-10-15 · DEV`. Steam moved the game from 1.0.17 to 1.0.20, which replaces the patched

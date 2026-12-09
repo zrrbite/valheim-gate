@@ -1,6 +1,6 @@
 # Resuming Run Mode work
 
-Written 2026-08-23, restructured and last updated 2026-10-15 at `1.0.20-run.2026-10-15`. This is the
+Written 2026-08-23, restructured and last updated 2026-12-09 at `1.0.32-run.2026-12-09`. This is the
 "pick it back up without re-deriving anything" page: where the work stands, the loop it moves in, the
 landmines, and the decisions not to re-open. Its history (the dated status bullets, the alpha era, the
 "Done" write-ups) moved verbatim to [`RESUME-history.md`](RESUME-history.md) on 2026-10-06.
@@ -23,9 +23,15 @@ block first, then the numbered items that did not match.
 
 ## What's next, in order (agreed with the owner 2026-10-10)
 
-1. **The home play-test of `1.0.20-run.2026-10-15`** (Valheim 1.0.20) (`saga/ways-balanced` plus the Watch-post at 60 s and a
+**New since 2026-12-09: Zen mode** (owner: "when doing saga is too much and you just want to have some fun and
+relax"). A per-world switch that calms the world and takes the chores away, with the vanilla story intact and,
+in phase 2, Zen quests and Zen moments. Spec `specs/2026-12-09-zen-mode-design.md`, progress and what to play in
+[`2026-12-09-zen-mode-progress.md`](2026-12-09-zen-mode-progress.md). Phase 1 is built into `1.0.32-run.2026-12-09` and
+installed on Windows; **untested in play**.
+
+1. **The home play-test of `1.0.32-run.2026-12-09`** (Valheim 1.0.32; `...10-15`'s code plus the speakers' dismissal fix, Zen phase 1, and the game update) (`saga/ways-balanced` plus the Watch-post at 60 s and a
    code cleanup with no change in play), which holds everything through `...08j` plus the class balance, so one session tests it all: the home test plan in order, checks 8f-8n for
-   the ways. Windows needs a FULL install (1.0.20). Bring back what its "bring back" list asks.
+   the ways. Installed on Windows 2026-11-01. Bring back what its "bring back" list asks.
 2. **The owner's three calls**, answered from play (`notes/2026-10-08-class-balance-rulings.md`, "Your
    calls"): a Fury meter (8h); the Sæfari's land Ward before the raven tells it (8k); whether the ballista
    spares deer and boars (8l).
@@ -41,8 +47,30 @@ The same list, with dates, is in the owner's cross-project todo (`~/Development/
 
 ## Where things stand
 
-**2026-10-15, `1.0.20-run.2026-10-15` (dev; the milestone is `saga/ways-balanced`, `...10-10`)**, on `feature/run-mode`: not merged, deliberately, since
-the mode is still being tuned in play. Valheim 1.0.20 (from 1.0.17 on 2026-10-15, no source change), Unity 6000.0.75.
+**2026-12-09, `1.0.32-run.2026-12-09` (dev; the milestone is `saga/ways-balanced`, `...10-10`)**, on `feature/run-mode`: not merged, deliberately, since
+the mode is still being tuned in play. Valheim 1.0.21 (from 1.0.20 on 2026-11-01, built on the Windows box, no source change; 1.0.20 came
+on 2026-10-15), Unity 6000.0.75.
+
+- **Valheim 1.0.32 and Unity 6000.0.85** (Steam, 2026-11-30): rebuilt on the Windows box 2026-12-09, check_refs 0 of
+  900, Unity libraries from bepinex, no source change for the update itself. 1.0.32 inserted three boss keys into the
+  middle of `GlobalKeys`; nothing in the mod used the shifted values (CLAUDE.md, build notes). **A session on
+  2026-11-15 played `...11-01b` for two hours** (a Smiðr, the thane and Thjalfi met): self-check 54 OK, 1 FALLBACK,
+  0 MISSING, **no exceptions at all**, but no dismissal in the log, so the `NetObjects` fix is still unproven. No
+  verdicts were written down.
+- **The 1.0.21 builds were never committed.** `...11-01` and `...11-01b` were built and installed on Windows, but
+  their game assemblies and DLLs were replaced by 1.0.32 before anyone committed them, and their tags were local
+  only, on the commit BEFORE their changes. The tags were dropped on 2026-12-09. Their code (the `NetObjects` fix)
+  is its own commit, and `1.0.32-run.2026-12-09` is the first build in git that carries it.
+- **The first Windows reading of the October work** (2026-10-20, `1.0.20-run.2026-10-15`, Valheim 1.0.20): `Saga
+  self-check: 54 OK, 1 FALLBACK, 0 MISSING`, the FALLBACK being the Deep North's stand-in tale; no `Unknown` names; no
+  exceptions in the session. Every line the test plan names read OK. Played: the Act I opening as a Hunter (the thane,
+  the shade, Thjalfi, the Storm-Anvil) with the dev keys. **No item verdicts reported yet.** On 2026-11-01 Steam had
+  moved the game to 1.0.21 (on 10-29), so the mod was rebuilt on the Windows box (check_refs 0 of 900, Unity unchanged,
+  the 1.0.20-to-1.0.21 diff read: nothing the saga calls) and installed there; its first launch read clean (54 OK, 1 FALLBACK, 0 MISSING). **Then the first real bug of the
+  Windows sessions:** 25 minutes in, `ZNetScene.Update` threw every frame (build notes, "Destroying a networked object
+  outside ZNetScene"): the speakers' `Dismiss` destroyed a networked body the plain way. Fixed in `...11-01b`
+  (`NetObjects.Destroy`), staged and installed on Windows; **untested in play** - the next session's first read is
+  whether a dismissal (rain ending at Thjalfi, night falling at the thane) leaves the log quiet.
 
 - **Seven acts, all built and voiced, and the saga ends at Fader** (the `runFinalBossKey` default since
   `...06d`; a config that already names a boss keeps it, so delete a `defeated_goblinking` line). **The
@@ -115,7 +143,7 @@ the mode is still being tuned in play. Valheim 1.0.20 (from 1.0.17 on 2026-10-15
 - **First read of any build: `grep "Saga self-check" Player.log`** (OK / FALLBACK / MISSING, worst
   first). Its first reading found Haldor asking for a trophy no troll drops (fixed in `...06c`), so since
   `...06d` a line, **Quest items can be got**, checks that everything the saga asks for can be had.
-- **Machines:** the Mac is current (`1.0.20-run.2026-10-15`, laptop keys). Windows needs a **full** install for 1.0.20.
+- **Machines:** Windows is current (`1.0.32-run.2026-12-09`, built and installed there 2026-12-09, numpad keys). The Mac is on `1.0.20-run.2026-10-15` (laptop keys) and needs the 1.0.32 build deployed once Steam updates it there.
   The Steam Deck has an old patched assembly.
 - **Written up where it lives:** laptop keys and clickable cards (CLAUDE.md); the hall
   ([spec](specs/2026-10-06-the-hall-design.md), [slices 0–1 plan](plans/2026-10-06-the-hall-slices-0-1.md));

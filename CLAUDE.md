@@ -253,7 +253,7 @@ does with any of them is its own business.
 
 **Two layouts since 2026-10-06** (`runKeyLayout` in the config: `numpad`, the default, or `laptop`).
 Everything above is the numpad. A laptop has no numpad and a Mac has no `Insert`, so the laptop layout
-moves the saga onto letters Valheim 1.0.17 leaves free (read from `ZInput`'s defaults; `ZInput` is unchanged in 1.0.20): card choices
+moves the saga onto letters Valheim 1.0.17 leaves free (read from `ZInput`'s defaults; `ZInput` is unchanged in 1.0.20; 1.0.21 moved SecondaryAttack and Remove from Key 57 to the middle mouse button, which takes no key away): card choices
 `J K L H U I O`, the way's rungs `U I O`, actives `J K L Y P N`, Homeward `9`, dev `Z 0 B Backspace`.
 One table decides it (`RunMode/KeyLayout.cs`, pure and tested against the vanilla bindings), and every
 label reads it. Player keys stand down whenever `Player.TakeInput` says the keyboard is not the
@@ -306,11 +306,30 @@ world save — all writes are guarded by world-identity checks and pre-run
 originals stored in the run state. Live run state: per-character JSON next to
 the config. Permanent record: `Player.m_customData` (`ICSYTW_saga_*` keys).
 
-Two codebase facts that bite here: the legacy `CheatCommands` statics (ticked
+Three codebase facts that bite here: the legacy `CheatCommands` statics (ticked
 by `CheatCommands.HandlePeriodic`) and the DI services are parallel,
 UNSYNCED worlds — effects must ride the legacy pipeline, which is the one
-actually ticked; and cached Unity objects need `ReferenceEquals`, not
-`== null`, across destruction (destroyed objects compare equal to null).
+actually ticked; cached Unity objects need `ReferenceEquals`, not
+`== null`, across destruction (destroyed objects compare equal to null); and a
+GameObject that carries a `ZNetView` is destroyed through `ZNetScene.instance.Destroy`
+(`NetObjects.Destroy`), never `UnityEngine.Object.Destroy` — the game never unregisters a
+view destroyed the plain way, and the dangling entry makes `ZNetScene.Update` throw every
+frame once its ZDO leaves the active area, until the world is reloaded (found 2026-11-01;
+the build notes have the anatomy).
+
+### Zen mode (since 2026-12-09)
+
+The saga's opposite: a per-WORLD switch, on the lobby's ZEN tab (End outside a run, both flavours), that sets
+Valheim's own world-modifier keys to a calm preset (passive creatures, no raids, keep everything on death, ore
+through portals, double carry weight, no wear, slower food, cheaper stamina) plus one player-side comfort (frost
+resistance, drying under a roof), and gives the world back exactly what it had when switched off. Spec
+`docs/superpowers/specs/2026-12-09-zen-mode-design.md`, progress `docs/superpowers/2026-12-09-zen-mode-progress.md`.
+Pure plan in `RunMode/ZenPlan.cs` (tested), the game side in `RunMode/Unity/Zen.cs`, owned and ticked by
+`RunService`. Its own `WorldModifiers` instance, which does not sanitise originals. State per world in
+`ICSYTW_zen_<world>.json` beside the config, keys stored by NAME. **Zen and a saga run never share a world**:
+switching Zen on is refused while any character has a run there, and `StartRun` switches Zen off before the run
+captures an original. Peace's `EventRate` is x1000, never 0 (`ZenPlan.PeaceEventRate` says why). First read of a
+build: `grep "Zen self-check" Player.log`.
 
 ## Unity Version Management
 
@@ -332,7 +351,7 @@ Extract both to the same folder and copy to:
 1. `libraries/` folder (for development/linking)
 2. Steam Deck `/home/deck/.local/share/Steam/steamapps/common/Valheim/valheim_Data/Managed/` (for runtime)
 
-Current Unity version: 6000.0.75 (Unity 6; 6000.0.58 from Valheim 0.221.6, 6000.0.61 since 0.221.12, 6000.0.75 since 1.0.12 — unchanged by 1.0.15, 1.0.16, 1.0.17 and 1.0.20)
+Current Unity version: 6000.0.85 (Unity 6; 6000.0.58 from Valheim 0.221.6, 6000.0.61 since 0.221.12, 6000.0.75 since 1.0.12 — unchanged by 1.0.15, 1.0.16, 1.0.17, 1.0.20 and 1.0.21 — and 6000.0.85 since 1.0.32, whose bepinex zips are named `6000.0.85.zip`, without the `f2` the game reports)
 
 ## Deployment
 
@@ -426,7 +445,9 @@ break this time" into a list before a single compile. (The one rename spotted in
 **1.0.16 (2026-09-27) and 1.0.17 (2026-10-06) needed no source change either.** The check is now a script:
 `bash Scripts/check_refs.sh` (default: this Mac's install; or pass any Managed folder) lists every type and
 member the built mod uses that the new assemblies no longer have. For 1.0.17 that was 0 of 843 members, and for
-1.0.20 (2026-10-15, straight from 1.0.17) 0 of 900.
+1.0.20 (2026-10-15, straight from 1.0.17) 0 of 900, and for 1.0.21 (2026-11-01, done on the Windows box) 0 of 900 again,
+and for 1.0.32 (2026-12-09, Windows box, Unity included) 0 of 900. **A clean check_refs does not cover enum values**,
+which C# copies into the mod as numbers: see 1.0.32 below.
 The update itself is commit `65c2159`'s recipe: copy the four game assemblies (`assembly_valheim`,
 `assembly_utils`, `assembly_guiutils`, `Splatform`) into `libraries/`, re-patch the reference assembly, move
 the version prefix in `Version.cs`, then tag, build, stage, and deploy everywhere. Windows needs a FULL
@@ -443,11 +464,43 @@ last (below): check_refs says whether every name still exists, the diff says wha
 - `decompile_game.sh --diff 1.0.17 1.0.20` lists the files that changed and writes the whole diff beside them.
 - **It is Iron Gate's code: it lives outside every repo and is never committed.** The script refuses a target
   inside a git work tree. It reads `libraries/`, which holds the VANILLA assemblies, so it reads as the game ships.
+- **On the Windows box** neither this script nor `check_refs.sh` runs as written: their helpers compile with
+  `mcs`/`csc` and run under `mono`, which Windows lacks. What worked for 1.0.21: compile `Scripts/CheckRefs.cs`
+  with Visual Studio's Roslyn `csc.exe` (`MSBuild\Current\Bin\Roslyn\`, `-r:` the bundled `Mono.Cecil.dll`,
+  `System.dll`, `System.Core.dll`) and run the exe directly; and run `ilspycmd` by hand into
+  `<out>\<version>\<assembly>\` (this script's layout, with its `SOURCE.txt`), after which `--diff` works.
+  Run ilspycmd on the new game DLLs COPIED BESIDE `libraries/`, not in the game folder, or the diff is mostly
+  resolution noise. `Scripts/GetGameVersion.cs` compiles the same way (Roslyn csc plus Cecil) to read an
+  assembly's game version.
 
 1.0.20's diff (33 files, most of it one generated file) touched nothing the saga calls: drop and upgrade luck are
 saved per player, the cheated-item flag was reworked (an item still counts as cheated above 10,000 total damage,
 far past the saga's x2.5 ceiling), and the save and network formats moved on, so a world or character saved in
 1.0.20 no longer opens in 1.0.17.
+
+1.0.21's diff (41 source files, 2026-11-01, read on the Windows box) touched nothing the saga calls either. What
+moved: `PlayerProfile.GetStat` takes a `DifficultyRequirement` (the mod does not call it); `StatusEffect` gained
+`SetDuration`, which the soft-death effect now uses to keep its timer honest; `WearNTear` caches the pieces that
+support it and accepts equal support (`>=`, was `>`); `CookingStation` records who put the food on; `Minimap`
+lost its hard-coded `P` ping; `ZInput` moved SecondaryAttack and Remove to the middle mouse button; the Steam
+world list refreshes its cache. The save-format constants did not move.
+
+1.0.32 (Steam, 2026-11-30; rebuilt on the Windows box 2026-12-09, straight from 1.0.21) also moved Unity to
+6000.0.85. Its diff is 61 files once both versions are decompiled against the same `libraries/` (decompiling one
+from the game folder, which has `SoftReferenceableAssets.dll`, and the other from `libraries/`, which does not,
+makes 136 files of noise). What matters:
+
+- **`GlobalKeys` gained `defeated_queen`, `defeated_fader`, `defeated_frozenking` IN THE MIDDLE**, after
+  `defeated_bonemass`, so `activeBosses` through `AshlandsOcean` and `Count` all moved up by 3. An enum value is
+  compiled into the mod as a number, so check_refs cannot see this and an old build would silently ask for the
+  wrong key. The mod names none of the moved keys, and the run save stores only world-modifier keys as ints, all
+  before the insertion; Zen stores key NAMES for this reason. **Never persist a game enum as an int.**
+- `ZoneSystem.m_globalKeysValues` is case-insensitive now. Network version 41 to 42; save formats unchanged.
+- `ZInput` changed only gamepad deadzones: the default bindings, and so both key layouts, are as before.
+- The Ashlands sea's heat now cools off properly when out of the water; summons have name blockers
+  (`Character.m_summonNameBlockers`); the cooking station credits the cook over RPC; `help` in the console pages.
+- World-modifier keys the mod writes reach the world's `.fwl` (`World.m_startingGlobalKeys`, through
+  `ZoneSystem.GlobalKeyAdd`), and `ZoneSystem.SetStartingGlobalKeys` clears and re-reads them from there at load.
 
 ### Complex scenario: Unity version change
 Check https://valheim.fandom.com/wiki/Version_History for Unity version updates
