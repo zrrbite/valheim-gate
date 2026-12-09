@@ -86,18 +86,139 @@ The owner said "go for it" without answering the four design questions, so these
 3. **Combat:** passive, not removed. Creatures answer when hit.
 4. **Who gets it:** everyone, both flavours.
 
-## Phase 2: Zen quests and Zen moments (sketch; designed in detail after phase 1 is played)
+## Phase 2: the road, Zen quests and Zen moments
 
-- **Zen quests** follow the vanilla progression: each felled boss (`defeated_*`) opens the next biome's
-  handful. Unhurried things that are pleasant to do there: catch a fish in the Black Forest's rivers,
-  plant a garden, sit by a fire at dusk, cook a new dish, tame a boar, watch the sun rise from a
-  mountain. No order, no timer, no failure, no heat, no score. A page in the Run window fills as they
-  are done. The saga's `ChallengeEngine` and BOOK page are the likely engine, without the pressure.
-- **Zen moments** are unasked-for and short: a quiet line from the raven (or a speaker the saga already
-  has) at a view worth stopping for, the first sunset in a new biome, a deer that does not run. Never
-  more than one in a while. They reuse what ships (decision #2: no AssetBundles).
-- Open for that design: whether a quest gives anything at all (a small comfort, a recipe, nothing), and
-  how many moments make a session feel kind rather than chatty.
+Designed 2026-12-09, built while the owner tests phase 1 (owner: "while i test, work on the next phase"),
+so phase 1's verdict may still reshape it. Everything below runs **only while Zen is on** for the loaded
+world, and never touches run state.
+
+### Stages follow the vanilla story
+
+The world's own boss keys decide how far along the story is. Each stage opens with its key and stays open:
+
+| Stage | Opens with | The road (one line: the next god, and what calls them) |
+|---|---|---|
+| Meadows | always | A great stag waits at a stone altar in the Meadows. Two deer trophies call him. |
+| Black Forest | `defeated_eikthyr` | The Elder sleeps in the Black Forest. Three ancient seeds, from greydwarf nests, call him. |
+| Swamp | `defeated_gdking` | Bonemass lies in the swamp. Ten withered bones, from the sunken crypts, call him. |
+| Mountains | `defeated_bonemass` | Moder nests on the peaks. Three of her dragon eggs, laid on her altar, call her. |
+| Plains | `defeated_dragon` | Yagluth burns in the Plains. Five torn spirits, from the fuling totems, call him. |
+| Mistlands | `defeated_goblinking` | The Queen waits under the mist, behind a sealed door. Its key is forged from fragments the Dvergr's mines keep. |
+| Ashlands | `defeated_queen` | Fader sleeps beyond the boiling sea. The Ashlands' fortresses keep what wakes him. |
+| After | `defeated_fader` | The gods are answered. The world is yours to wander. |
+
+The road is a hint, not a quest: one line at the top of the journal, never ticked. **Every fact in it must
+be checked against the game catalogue (`docs/catalog/game-catalog.md`) and the saga's own act table before
+it ships**; the lines above are a first draft and the later ones are deliberately vague where unsure.
+
+### Zen quests
+
+A handful per stage: unhurried things that are good to do there. No order, no timer, no failure, no score.
+**Rewards: reversed by the owner the same day** (see "Phase 2b" below). A quest grants a reward from the
+saga's boon pool, and a reward is always a stat, a skill or an ability, never materials. Each stage also gets
+a few **gathering** quests, and the Meadows and Black Forest stages **borrow the saga's HEARTH line** (the
+homestead: fire, cooking station, a proper meal, a claimed bed, comfort, a chest, the first fish, fishing
+skill, a pen of three). Each quest is one of a few kinds, all measured without new assets:
+
+- **Stat**: a vanilla `PlayerStatType` rises by N from a baseline taken when the quest first opens.
+- **Have**: an item (or one of two, the saga's `A|B`) in the inventory, N of them.
+- **Tame**: a tamed creature of a prefab within 30 m of the player.
+- **Moment-like**: a condition that holds for a few seconds (a biome, outdoors, a time of day, sitting).
+
+| Stage | Quest | Kind |
+|---|---|---|
+| Meadows | **A bed of your own**: sleep in a bed | Stat `Sleep` +1 |
+| | **Raspberry season**: pick 20 berries | Stat `HarvestBerry` +20 |
+| | **A friend in the meadows**: tame a boar | Tame `Boar` |
+| | **Supper**: have 5 cooked meat | Have `CookedMeat\|CookedDeerMeat` x5 |
+| | **Something on the wall**: put a trophy on an item stand | Stat `ItemStandUses` +1 |
+| Black Forest | **Blueberries in the dark wood**: carry 20 | Have `Blueberries` x20 |
+| | **Mushrooms**: pick 10 | Stat `HarvestMushroom` +10 |
+| | **A hive of your own**: take honey once | Stat `BeesHarvested` +1 |
+| | **The first catch**: catch a fish | Stat `FishCaught` +1 |
+| | **A garden**: harvest 10 crops | Stat `HarvestCrop` +10 |
+| Swamp | **Turnips**: carry 10 | Have `Turnip` x10 |
+| | **A mead of your own**: carry one | Have `MeadHealthMinor\|MeadStaminaMinor` x1 |
+| | **Fish in murky water**: catch 3 | Stat `FishCaught` +3 |
+| | **Turnip stew**: carry a bowl | Have `TurnipStew` x1 |
+| Mountains | **A wolf at your side**: tame a wolf | Tame `Wolf` |
+| | **First light on the peaks**: be outdoors in the Mountains at sunrise | Moment-like |
+| | **Onion soup**: carry a bowl | Have `OnionSoup` x1 |
+| | **Wolf skewers**: carry 3 | Have `WolfMeatSkewer` x3 |
+| Plains | **A lox to ride**: tame a lox | Tame `Lox` |
+| | **Bread**: carry 3 loaves | Have `Bread` x3 |
+| | **Cloudberries**: carry 20 | Have `Cloudberry` x20 |
+| | **A long voyage**: sail 3 km at the helm | Stat `DistanceSailHelm` +3000 |
+| Mistlands | **A hen of your own**: have a tame hen near you | Tame `Hen` |
+| | **Honey-glazed chicken**: carry one | Have `HoneyGlazedChicken` x1 |
+| | **Salad**: carry one | Have `Salad` x1 |
+| Ashlands | **An asksvin of your own**: tame one | Tame `Asksvin` |
+| | (one or two Ashlands dishes, chosen from the catalogue's verified names) | Have |
+| After | **The quiet after**: sit by a fire at night | Moment-like |
+| | **Ten nights' sleep** | Stat `Sleep` +10 |
+
+A quest done says so in one quiet line ("Journal: Supper."). A stage whose quests are all done says one more.
+
+### Zen moments
+
+Short lines that come unasked, each **once per character**, never more than one per `zenMomentMinutes`
+(config, default 10) and never while another message is on screen. Spoken by the raven when the game's own
+raven can be borrowed cheaply, otherwise shown as a quiet top-left line. A first set:
+
+| Moment | When | Line |
+|---|---|---|
+| First light | first sunrise seen outdoors | The sun comes up over the trees. Nothing is asked of you today. |
+| By the fire | first time sitting by a fire at night | Sit a while. The fire does not mind the quiet. |
+| Rain on the roof | first rain heard from under a roof | Rain on the roof. A good sound. |
+| A high place | outdoors, still for 5 s, 120 m above the sea | From up here the world looks finished. It isn't. That's the good part. |
+| A gentle hand | first time petting a tame | It leans into your hand. |
+| The line goes tight | first fish caught | The line goes tight, and for a moment there is only you and the water. |
+| Golden water | aboard a moving ship at sunset | The sea turns gold. Let the wind do the work. |
+| Rested | first wake in your own bed | You wake rested. The day can wait a little. |
+| A new land | first time in each biome (one line each) | Black Forest: "Old trees, and older paths under them." Swamp: "Mist, and the smell of deep water. Watch your step, then enjoy the frogs." Mountains: "Cold air, clear air. You can see your breath, and a long way." Plains: "Gold grass to the horizon. The wind has nowhere to be." Ocean: "Open water. The land can wait." Mistlands: "Even the light walks slowly here." Ashlands: "Even here, something grows." |
+| A god answered | each `defeated_*` key appearing | Eikthyr: "The stag is quiet now. The meadows breathe easier." and one per god after, in the same voice |
+| A stage done | the last of a stage's quests | "That's the {stage} well lived in." |
+
+### State
+
+Per character, in `Player.m_customData` (the saga's permanent record already lives there as
+`ICSYTW_saga_*`): the quests done, each open quest's baseline, the moments heard. A character's journal is
+theirs across worlds; the stages it shows are the loaded world's. Progress counts only from the moment a
+quest first opens in Zen.
+
+### The page
+
+When Zen is on, the ZEN tab opens on the **journal**: the road line, the current stage's quests, then the
+earlier stages' (done ones ticked). The eight toggles move behind a **Settings** button on the same page.
+
+### Self-check
+
+A third line on entering a Zen world: every item, creature and stat the journal names, resolved against the
+running game, with any that fail named, so a renamed prefab is loud on first launch.
+
+## Phase 2b: Zen's powers (the owner, 2026-12-09, while phase 1 was being played)
+
+The owner's words: "Rewards should be from the same pool as saga mode. We're just borrowing the HEARTH line
+of quests maybe, and augmenting our stats and abilities that way. When we harvest stuff, wood etc, lets get
+2 for every drop. More dmg on tools. We should spawn with a default summon ability (two wolves?) and free
+'home' teleport." Then: "Rewards should always be a stat or skill or ability. Because i think mats should be
+farmed manually for max zen mode." And: "We will adjust as we go."
+
+- **Quest rewards come from the saga's boon pool**, filtered to boons that grant a stat, a skill or an
+  ability. Boons that hand out materials, items or coins, or duplicate stacks (Windfall), are excluded, as
+  are boons that only make sense with heat, acts or a saga item.
+- **Two powers from the start:** Homeward (the saga's free home teleport) and a wolf-caller (two tame wolves,
+  modelled on the Völva's Bonecaller).
+- **Plenty:** two of everything per drop (`ResourceRate` x2), a new toggle.
+- **Keen tools:** more damage on axes and pickaxes, a new toggle.
+- **The saga's ship fittings** (the helm's card, Shift+E: the Ward, sturdiness, whatever exists): borrowed.
+  Owner: "using coins to raise skill in whatever, defense, sturdyness... since coins are scarse, we should let
+  some upgrades take x amount of mats." So some fittings are priced in materials instead of coins. That is
+  still farming by hand, so it keeps to the rewards rule above.
+- What a boon changes on the character is lent and given back, exactly as the saga's are: Zen's boons work
+  only while Zen is on, and nothing they grant may stick to a character that leaves Zen or begins a saga.
+- Designed in detail once the boon system has been read for what it takes outside a run (in progress,
+  2026-12-09).
 
 ## Later candidates
 
@@ -105,4 +226,4 @@ The owner said "go for it" without answering the four design questions, so these
   so changing it jumps the clock. Would need the clock re-anchored.
 - Fair weather, calm seas, a fair wind on every voyage (`SagaWind`).
 - A companion from the start (a tame wolf, the Shepherd boon's star).
-- Layer 3, the journal.
+- Rewards for Zen quests, if the owner wants them after playing (a comfort, a recipe, a cosmetic).

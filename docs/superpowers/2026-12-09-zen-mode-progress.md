@@ -56,6 +56,21 @@ Use a **throwaway world**, or one you are happy to have calm for a while.
 Bring back: the self-check line, anything that did not match, and how it FELT. Too generous, too empty,
 anything missing for a relaxed evening. That shapes phase 2.
 
-## Phase 2 - Zen quests and Zen moments
+## Phase 2 - the road, Zen quests and Zen moments
 
-Not started. Sketch in the spec. Designed in detail after milestone 1 is played.
+Designed 2026-12-09 (spec, "Phase 2") and started the same day at the owner's word, while milestone 1 is
+being played. Its verdict may still reshape this phase.
+
+- [ ] Pure journal: stages from world keys, quest progress from baselines, moments once each with a gap,
+      the per-character state's text format; unit-tested
+- [ ] The road lines checked against the catalogue and the saga's act table
+- [ ] Quest kinds against the game: Stat, Have (`A|B`), Tame, moment-like conditions
+- [ ] Moments: triggers, the once-per-character record, the gap, the raven or a quiet line
+- [ ] Per-character state in `Player.m_customData`
+- [ ] The ZEN page: the journal first, the toggles behind Settings
+- [ ] Self-check line for every name the journal uses
+- [ ] Build clean, tests ALL PASS; built, but **not installed while milestone 1 is being played**
+
+### What to play (milestone 2)
+
+Written when the phase is built.
