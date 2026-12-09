@@ -400,6 +400,8 @@
     <Compile Include="RunMode\Unity\RunService.cs" />
     <Compile Include="RunMode\Unity\RunTheme.cs" />
     <Compile Include="RunMode\Unity\RunWindow.cs" />
+    <Compile Include="RunMode\ZenPlan.cs" />
+    <Compile Include="RunMode\Unity\Zen.cs" />
   </ItemGroup>
   <ItemGroup>
     <Folder Include="Assets\" />

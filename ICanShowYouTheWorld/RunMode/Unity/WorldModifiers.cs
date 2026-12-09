@@ -29,6 +29,36 @@ namespace ICanShowYouTheWorld.RunMode
 
         private readonly Dictionary<GlobalKeys, float> _originalValues = new Dictionary<GlobalKeys, float>();
 
+        /// <summary>Who holds these keys, for the restore and import log lines: "Run Mode" or "Zen".</summary>
+        private readonly string _label;
+
+        /// <summary>What a flag is set FOR in the log: the run sets its one flag for a boon.</summary>
+        private readonly string _flagFor;
+
+        /// <summary>
+        /// Whether a captured or imported original under <see cref="MinSaneRatePercent"/> is treated
+        /// as damage. True for the run, whose keys are rates no player can set that low. False for
+        /// Zen, whose keys (raids, durability, skill loss on death, ...) are ones a player or another
+        /// tool may legitimately have set low or to 0, so its instance must hand back exactly what it
+        /// found.
+        /// </summary>
+        private readonly bool _sanitize;
+
+        /// <summary>The run's instance: labelled "Run Mode", sanitising originals, exactly as before Zen.</summary>
+        public WorldModifiers() : this(null, sanitizeOriginals: true) { }
+
+        /// <param name="owner">Names the holder in the log; null is the run.</param>
+        /// <param name="sanitizeOriginals">See <see cref="_sanitize"/>.</param>
+        public WorldModifiers(string owner, bool sanitizeOriginals)
+        {
+            _label = owner ?? "Run Mode";
+            _flagFor = owner ?? "a boon";
+            _sanitize = sanitizeOriginals;
+        }
+
+        /// <summary>True while any original is held, which is what a restore would put back.</summary>
+        public bool HoldsOriginals => _originalValues.Count > 0;
+
         /// <summary>
         /// Writes a rate key as the PERCENTAGE the game expects, not as a bare multiplier.
         ///
@@ -98,6 +128,50 @@ namespace ICanShowYouTheWorld.RunMode
         }
 
         /// <summary>
+        /// Writes one rate key as a plain multiplier, saving the world's original first. Zen's door:
+        /// it has no baseline or boon to compose, only the number its toggle asks for, and 0 is a
+        /// legitimate one (no durability loss, no raids), so unlike <see cref="ApplyBoostedRate"/>
+        /// nothing is floored.
+        /// </summary>
+        public void ApplyRate(GlobalKeys key, float multiplier)
+        {
+            if (ZoneSystem.instance == null) return;
+
+            SaveOriginal(key);
+            SetRate(key, Mathf.Max(0f, multiplier));
+            RefreshRates();
+        }
+
+        /// <summary>
+        /// Records a rate key's original WITHOUT writing it. Zen captures every original it will
+        /// need, writes them to its file, and only then changes the world, so that a crash between
+        /// the two can never leave a changed world with no record of what it was.
+        /// </summary>
+        public void CaptureRate(GlobalKeys key)
+        {
+            if (ZoneSystem.instance == null) return;
+            SaveOriginal(key);
+        }
+
+        /// <summary>
+        /// The flag half of <see cref="CaptureRate"/>: records a flag as ours-to-remove when the
+        /// world does not already have it, under the same rule as <see cref="SetFlag"/> (a flag the
+        /// world already has is the world's, and nothing is recorded for it). Answers whether the
+        /// flag is ours. A later SetFlag(key, true) then sets it.
+        /// </summary>
+        public bool CaptureFlag(GlobalKeys key)
+        {
+            var zone = ZoneSystem.instance;
+            if (zone == null) return false;
+
+            if (_originalValues.TryGetValue(key, out float original)) return original < 0f;
+            if (zone.GetGlobalKey(key)) return false;
+
+            _originalValues[key] = KeyWasAbsent;
+            return true;
+        }
+
+        /// <summary>
         /// Scales enemy damage and level-up chance with the run's current heat.
         /// Called on every heat change; does not log each call.
         /// </summary>
@@ -143,7 +217,7 @@ namespace ICanShowYouTheWorld.RunMode
                     _originalValues[key] = KeyWasAbsent;
                 }
                 zone.SetGlobalKey(key);
-                Debug.Log($"[ICanShowYouTheWorld] World key '{key}' set for a boon.");
+                Debug.Log($"[ICanShowYouTheWorld] World key '{key}' set for {_flagFor}.");
                 return true;
             }
 
@@ -187,7 +261,7 @@ namespace ICanShowYouTheWorld.RunMode
                 else ZoneSystem.instance.SetGlobalKey(kv.Key, kv.Value);
             }
 
-            Debug.Log($"[ICanShowYouTheWorld] Run Mode world modifiers restored ({_originalValues.Count} key(s)).");
+            Debug.Log($"[ICanShowYouTheWorld] {_label} world modifiers restored ({_originalValues.Count} key(s)).");
 
             _originalValues.Clear();
             RefreshRates();
@@ -220,10 +294,65 @@ namespace ICanShowYouTheWorld.RunMode
                 // Sanitised on the way in as well: a save written by a pre-alpha17 build carries
                 // that build's bad originals, and importing them unchecked would restore the
                 // damage this run is meant to undo.
-                _originalValues[key] = values[i] < 0f ? KeyWasAbsent : Sanitize(key, values[i]);
+                _originalValues[key] = values[i] < 0f ? KeyWasAbsent : Checked(key, values[i]);
             }
 
-            Debug.Log($"[ICanShowYouTheWorld] Run Mode world modifier originals imported ({n} key(s)).");
+            Debug.Log($"[ICanShowYouTheWorld] {_label} world modifier originals imported ({n} key(s)).");
+        }
+
+        /// <summary>
+        /// The originals as key NAMES, for a file that must outlive the enum's numbering. Valheim
+        /// 1.0.32 inserted three values into the middle of GlobalKeys and shifted every value after
+        /// them, so an int written by one game version can name a different key in the next. The run
+        /// still saves ints (every key it touches sits before the insertion); Zen saves names.
+        /// </summary>
+        public void ExportOriginalsByName(out List<string> names, out List<float> values)
+        {
+            names = new List<string>(_originalValues.Count);
+            values = new List<float>(_originalValues.Count);
+            foreach (var kv in _originalValues)
+            {
+                names.Add(kv.Key.ToString());
+                values.Add(kv.Value);
+            }
+        }
+
+        /// <summary>
+        /// <see cref="ImportOriginals"/> by key name. A name this game version no longer has is
+        /// skipped and logged rather than guessed at: there is no key left to restore it to.
+        /// </summary>
+        public void ImportOriginalsByName(List<string> names, List<float> values)
+        {
+            if (names == null || values == null) return;
+
+            int n = Math.Min(names.Count, values.Count);
+            int imported = 0;
+            for (int i = 0; i < n; i++)
+            {
+                if (!TryParseKey(names[i], out var key))
+                {
+                    Debug.LogWarning($"[ICanShowYouTheWorld] {_label}: world key '{names[i]}' does not exist in this " +
+                                     "game version; its original was skipped.");
+                    continue;
+                }
+                if (_originalValues.ContainsKey(key)) continue;
+                _originalValues[key] = values[i] < 0f ? KeyWasAbsent : Checked(key, values[i]);
+                imported++;
+            }
+
+            Debug.Log($"[ICanShowYouTheWorld] {_label} world modifier originals imported ({imported} key(s)).");
+        }
+
+        /// <summary>
+        /// A GlobalKeys name, exactly as the enum spells it. Enum.TryParse alone would also take a
+        /// bare number ("3"), which is the very ambiguity names are stored to avoid.
+        /// </summary>
+        public static bool TryParseKey(string name, out GlobalKeys key)
+        {
+            key = default(GlobalKeys);
+            if (string.IsNullOrEmpty(name)) return false;
+            return Enum.TryParse(name, false, out key) && Enum.IsDefined(typeof(GlobalKeys), key) &&
+                   key.ToString() == name;
         }
 
 
@@ -249,9 +378,13 @@ namespace ICanShowYouTheWorld.RunMode
             if (_originalValues.ContainsKey(key)) return;
 
             _originalValues[key] = ZoneSystem.instance.GetGlobalKey(key, out float v)
-                ? Sanitize(key, v)
+                ? Checked(key, v)
                 : KeyWasAbsent;
         }
+
+        /// <summary><see cref="Sanitize"/> for the run's instance; the value untouched for Zen's.</summary>
+        private float Checked(GlobalKeys key, float rawPercent) =>
+            _sanitize ? Sanitize(key, rawPercent) : rawPercent;
 
         /// <summary>
         /// A stored rate that no world setting could have produced is treated as damage from an

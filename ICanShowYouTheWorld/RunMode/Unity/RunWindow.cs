@@ -143,6 +143,10 @@ namespace ICanShowYouTheWorld.RunMode
         /// </summary>
         private const float GmPageWidth = 470f;
         private const float GmPageHeight = 460f;
+
+        /// <summary>The ZEN page: a blurb, a switch, eight toggles with a line each, and a footnote.</summary>
+        private const float ZenPageWidth = 440f;
+        private const float ZenPageHeight = 520f;
         private const float OfferWidth = 460f;
         private const float OfferHeight = 228f; // +28 for the choose buttons (2026-10-06)
 
@@ -282,6 +286,15 @@ namespace ICanShowYouTheWorld.RunMode
         /// <summary>An "open/hide the GM windows" click, applied at the next Layout pass.</summary>
         private bool _pendingGmToggle;
 
+        // Zen's page, deferred like Start: switching changes the button's words and may add the
+        // refusal line, which would change the layout between IMGUI's passes. Null id: no toggle pending.
+        private bool _pendingZenSwitch;
+        private string _pendingZenToggleId;
+        private bool _pendingZenToggleOn;
+
+        /// <summary>Whether the lobby was up at the last Layout pass, so its opening can be noticed.</summary>
+        private bool _lobbyWasVisible;
+
         /// <summary>The Hud whose tip list we have already added to; guards against adding twice.</summary>
         private Hud _tippedHud;
 
@@ -388,6 +401,9 @@ namespace ICanShowYouTheWorld.RunMode
             /// <summary>Begin, resume, discard — the saga's own door.</summary>
             Saga,
 
+            /// <summary>Zen mode's switch and toggles. Both flavours.</summary>
+            Zen,
+
             /// <summary>The old cheat mod's door and its key table. GM builds only.</summary>
             Gm,
         }
@@ -469,8 +485,35 @@ namespace ICanShowYouTheWorld.RunMode
         {
             if (!_pendingStart && !_pendingAbandon && !_pendingDiscard &&
                 !_pendingDeposit && _pendingWithdraw < 0 && !_pendingLobbyClose &&
-                !_pendingGmToggle && _pendingChoice < 0) return;
+                !_pendingGmToggle && _pendingChoice < 0 &&
+                !_pendingZenSwitch && _pendingZenToggleId == null) return;
             if (Event.current == null || Event.current.type != EventType.Layout) return;
+
+            // Zen's switch and toggles touch only Zen and the world's keys, never which windows
+            // exist, so they need no ordering against the lifecycle actions below.
+            if (_pendingZenSwitch || _pendingZenToggleId != null)
+            {
+                bool zenSwitch = _pendingZenSwitch;
+                string zenToggle = _pendingZenToggleId;
+                bool zenToggleOn = _pendingZenToggleOn;
+                _pendingZenSwitch = false;
+                _pendingZenToggleId = null;
+
+                try
+                {
+                    var zen = _concrete?.Zen;
+                    if (zen != null)
+                    {
+                        if (zenToggle != null) zen.SetToggle(zenToggle, zenToggleOn);
+                        if (zenSwitch)
+                        {
+                            if (zen.IsOn) zen.SwitchOffByPlayer();
+                            else zen.TrySwitchOn();
+                        }
+                    }
+                }
+                catch (Exception ex) { LogOnce("zen-action", ex); }
+            }
 
             // The same door as the keys (RunService.ChooseFromCard), so a click and a key cannot disagree.
             if (_pendingChoice >= 0)
@@ -713,14 +756,26 @@ namespace ICanShowYouTheWorld.RunMode
                         run.LobbyOfferTaken();
                     }
 
+                    // On a Zen world the menu opens on the ZEN page: that is what End is for there,
+                    // and the world did not open the lobby by itself (RunService.WantsLobbyShown).
+                    // Noticed at Layout, the first pass, so every pass of the frame agrees.
+                    if (Event.current != null && Event.current.type == EventType.Layout)
+                    {
+                        if (Visible && !_lobbyWasVisible && _concrete?.Zen != null && _concrete.Zen.IsOn)
+                            _lobbyPage = LobbyPage.Zen;
+                        _lobbyWasVisible = Visible;
+                    }
+
                     if (Visible)
                     {
                         UpdateOfferFadeState(0);
                         // The GM page carries a thirty-four row key table and wants the room; the
-                        // saga page is four buttons and a paragraph and does not.
+                        // saga page is four buttons and a paragraph and does not. The ZEN page's
+                        // eight toggles each carry a line, so it gets its own room too.
                         bool gmPage = ModVersion.IsDevBuild && _lobbyPage == LobbyPage.Gm;
-                        float lobbyWidth  = gmPage ? GmPageWidth  : LobbyWidth;
-                        float lobbyHeight = gmPage ? GmPageHeight : LobbyHeight;
+                        bool zenPage = _lobbyPage == LobbyPage.Zen;
+                        float lobbyWidth  = gmPage ? GmPageWidth  : zenPage ? ZenPageWidth  : LobbyWidth;
+                        float lobbyHeight = gmPage ? GmPageHeight : zenPage ? ZenPageHeight : LobbyHeight;
 
                         _lobbyRect = GUILayout.Window(LobbyWindowId, _lobbyRect, DrawLobby, GUIContent.none, RunTheme.Panel,
                             GUILayout.Width(lobbyWidth), GUILayout.Height(lobbyHeight));
@@ -2738,22 +2793,26 @@ namespace ICanShowYouTheWorld.RunMode
             GUILayout.Label($"v{ModVersion.VERSION}", RunTheme.Small);
             GUILayout.EndHorizontal();
 
-            // Only a GM build has anywhere else to go, so a saga build never draws a tab row it
-            // would be the only occupant of.
-            if (ModVersion.IsDevBuild)
-            {
-                GUILayout.BeginHorizontal();
-                DrawLobbyTab("SAGA", LobbyPage.Saga);
-                DrawLobbyTab("GM", LobbyPage.Gm);
-                GUILayout.FlexibleSpace();
-                GUILayout.EndHorizontal();
-                GUILayout.Space(2f);
+            // Drawn in both flavours since Zen (2026-12-09): ZEN is everyone's, and only GM is the
+            // owner's. A saga-only build has two tabs; a GM build three.
+            GUILayout.BeginHorizontal();
+            DrawLobbyTab("SAGA", LobbyPage.Saga);
+            DrawLobbyTab("ZEN", LobbyPage.Zen);
+            if (ModVersion.IsDevBuild) DrawLobbyTab("GM", LobbyPage.Gm);
+            GUILayout.FlexibleSpace();
+            GUILayout.EndHorizontal();
+            GUILayout.Space(2f);
 
-                if (_lobbyPage == LobbyPage.Gm)
-                {
-                    DrawGmPage();
-                    return;
-                }
+            if (_lobbyPage == LobbyPage.Gm && ModVersion.IsDevBuild)
+            {
+                DrawGmPage();
+                return;
+            }
+
+            if (_lobbyPage == LobbyPage.Zen)
+            {
+                DrawZenPage();
+                return;
             }
 
             // What the saga IS, before any numbers. This lobby used to open with mechanical
@@ -2847,6 +2906,17 @@ namespace ICanShowYouTheWorld.RunMode
                 GUI.contentColor = Color.white;
             }
 
+            // Said before the button, not after the click: beginning here switches Zen off, and the
+            // player should know that before choosing.
+            if (_concrete?.Zen != null && _concrete.Zen.IsOn)
+            {
+                GUILayout.Space(4f);
+                GUI.contentColor = RunTheme.AccentGold;
+                GUILayout.Label("This world is calm (Zen). Beginning the saga switches Zen off and gives " +
+                                "the world its own settings back.", RunTheme.Small);
+                GUI.contentColor = Color.white;
+            }
+
             GUILayout.Space(5f);
             // Deferred: starting a run here would change the window set mid-pass.
             if (GUILayout.Button("Begin the saga")) _pendingStart = true;
@@ -2880,6 +2950,86 @@ namespace ICanShowYouTheWorld.RunMode
             if (GUILayout.Button(active ? "\u2022 " + label : label, GUILayout.Width(84f)) && !active)
                 _lobbyPage = page;
             GUI.contentColor = Color.white;
+        }
+
+        /// <summary>The ZEN page's toggle list scrolls when the screen is short.</summary>
+        private Vector2 _zenScroll;
+
+        /// <summary>
+        /// Zen mode's door: one switch, eight toggles (docs/superpowers/specs/2026-12-09-zen-mode-design.md).
+        /// </summary>
+        /// <remarks>
+        /// Every click only raises a pending flag, applied by <see cref="ApplyPendingActions"/> at the
+        /// next Layout pass, the same way Begin is: switching changes the button's words and can add
+        /// the refusal line, and a layout that changes between IMGUI's passes breaks every window
+        /// drawn after it. The refusal is shown after a refused click rather than looked up while
+        /// drawing, because finding it means reading every run save on disk.
+        /// </remarks>
+        private void DrawZenPage()
+        {
+            var zen = _concrete?.Zen;
+            if (zen == null)
+            {
+                GUILayout.Label("Zen is not available.", RunTheme.Small);
+                return;
+            }
+
+            GUI.contentColor = RunTheme.AccentGold;
+            GUILayout.Label("The same world, with the pressure off.", RunTheme.Body);
+            GUI.contentColor = Color.white;
+            GUILayout.Label("No quests, no heat, no score. Creatures leave you be and the chores ease. " +
+                            "Switch it off any time and the world goes back exactly as it was.", RunTheme.Small);
+
+            GUILayout.Space(5f);
+            if (GUILayout.Button(zen.IsOn ? "Let the world be wild again" : "Calm this world"))
+                _pendingZenSwitch = true;
+
+            string refusal = zen.Refusal;
+            if (!string.IsNullOrEmpty(refusal))
+            {
+                GUILayout.Space(2f);
+                GUILayout.Label(refusal, _noticeStyle);
+            }
+
+            GUILayout.Space(4f);
+            GUI.contentColor = RunTheme.TextMuted;
+            GUILayout.Label(zen.IsOn ? "Changes apply at once." : "Your choices apply when the world is calmed.",
+                            RunTheme.Small);
+            GUI.contentColor = Color.white;
+
+            var numbers = zen.Numbers();
+            _zenScroll = GUILayout.BeginScrollView(_zenScroll, false, false,
+                GUIStyle.none, GUI.skin.verticalScrollbar, GUIStyle.none, GUILayout.ExpandHeight(true));
+            try
+            {
+                foreach (var t in ZenPlan.Toggles)
+                {
+                    bool on = zen.IsToggleOn(t.Id);
+                    bool clicked = GUILayout.Toggle(on, " " + t.Label);
+                    if (clicked != on)
+                    {
+                        _pendingZenToggleId = t.Id;
+                        _pendingZenToggleOn = clicked;
+                    }
+
+                    GUILayout.BeginHorizontal();
+                    GUILayout.Space(20f);
+                    GUI.contentColor = RunTheme.TextMuted;
+                    GUILayout.Label(ZenPlan.Describe(t.Id, numbers), RunTheme.Small);
+                    GUI.contentColor = Color.white;
+                    GUILayout.EndHorizontal();
+                }
+            }
+            finally { GUILayout.EndScrollView(); }
+
+            GUILayout.Space(4f);
+            GUI.contentColor = RunTheme.TextMuted;
+            GUILayout.Label("Zen's settings are saved with the world, so a calm world stays calm even " +
+                            "without the mod. Switch it off here to give the world its own settings back.",
+                            RunTheme.Small);
+            GUI.contentColor = Color.white;
+
+            if (GUILayout.Button("Close")) _pendingLobbyClose = true;
         }
 
         /// <summary>

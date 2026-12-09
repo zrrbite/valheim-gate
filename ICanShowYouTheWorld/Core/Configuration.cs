@@ -114,6 +114,13 @@ namespace ICanShowYouTheWorld.Core
         float RunTrollCoinMultiplier { get; set; }
         float RunSeaCoinMultiplier { get; set; }
 
+        // === Zen Mode ===
+        float ZenCarryWeightRate { get; set; }
+        float ZenFoodRate { get; set; }
+        float ZenStaminaRate { get; set; }
+        float ZenMoveStaminaRate { get; set; }
+        float ZenStaminaRegenRate { get; set; }
+
         // === Debug & System ===
         bool EnableDebugMode { get; set; }
         bool EnableDebugLogs { get; set; }
@@ -357,6 +364,16 @@ namespace ICanShowYouTheWorld.Core
         [SerializeField] private float runTrollCoinMultiplier = 3f;
         [SerializeField] private float runSeaCoinMultiplier = 1f;
 
+        // === Zen Mode === (docs/superpowers/specs/2026-12-09-zen-mode-design.md)
+        // Multipliers the comfort toggles write as world keys, 1 being the game's own. Read when Zen
+        // switches on or a toggle changes; a world already in Zen keeps what it was given until then.
+        [SerializeField] private float zenCarryWeightRate = 2f;
+        // Below 1 is slower: food lasts 1 / this as long.
+        [SerializeField] private float zenFoodRate = 0.5f;
+        [SerializeField] private float zenStaminaRate = 0.5f;
+        [SerializeField] private float zenMoveStaminaRate = 0.5f;
+        [SerializeField] private float zenStaminaRegenRate = 1.5f;
+
         // === Debug & System ===
         [SerializeField] private bool enableDebugMode = false;
         [SerializeField] private bool enableDebugLogs = false;
@@ -455,6 +472,12 @@ namespace ICanShowYouTheWorld.Core
         public float RunSeaPeakPerMinute { get => runSeaPeakPerMinute; set => runSeaPeakPerMinute = value; }
         public float RunTrollCoinMultiplier { get => runTrollCoinMultiplier; set => runTrollCoinMultiplier = value; }
         public float RunSeaCoinMultiplier { get => runSeaCoinMultiplier; set => runSeaCoinMultiplier = value; }
+
+        public float ZenCarryWeightRate { get => zenCarryWeightRate; set => zenCarryWeightRate = value; }
+        public float ZenFoodRate { get => zenFoodRate; set => zenFoodRate = value; }
+        public float ZenStaminaRate { get => zenStaminaRate; set => zenStaminaRate = value; }
+        public float ZenMoveStaminaRate { get => zenMoveStaminaRate; set => zenMoveStaminaRate = value; }
+        public float ZenStaminaRegenRate { get => zenStaminaRegenRate; set => zenStaminaRegenRate = value; }
 
         public bool EnableDebugMode { get => enableDebugMode; set => enableDebugMode = value; }
         public bool EnableDebugLogs { get => enableDebugLogs; set => enableDebugLogs = value; }

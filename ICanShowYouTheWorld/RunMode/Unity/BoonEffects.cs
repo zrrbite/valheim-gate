@@ -1283,7 +1283,7 @@ namespace ICanShowYouTheWorld.RunMode
         }
 
         /// <summary>How much a modifier protects, weakest first. Ignore counts as total: nothing lands.</summary>
-        private static int Protection(HitData.DamageModifier m)
+        internal static int Protection(HitData.DamageModifier m)
         {
             switch (m)
             {

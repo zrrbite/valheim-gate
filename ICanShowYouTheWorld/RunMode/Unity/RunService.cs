@@ -95,6 +95,16 @@ namespace ICanShowYouTheWorld.RunMode
         private readonly WorldModifiers _worldModifiers = new WorldModifiers();
         private readonly HashSet<string> _loggedFailures = new HashSet<string>();
 
+        /// <summary>
+        /// Zen mode, the saga's opposite (docs/superpowers/specs/2026-12-09-zen-mode-design.md). Owned
+        /// here because the two write the same world keys and must never share a world: this is the
+        /// one place that knows both, ticks Zen before the run, and switches it off before a run starts.
+        /// </summary>
+        private readonly Zen _zen;
+
+        /// <summary>For the lobby's ZEN page.</summary>
+        internal Zen Zen => _zen;
+
         // --- Boon effect seams, wired to BoonEffects in the constructor below. ---
         internal Action<string> ApplyBoonEffect = _ => { };
         internal Action<string> UnapplyBoonEffect = _ => { };
@@ -456,6 +466,33 @@ namespace ICanShowYouTheWorld.RunMode
 
             // Subscribed for the lifetime of the service; the handler no-ops while inactive.
             GameEvents.OnCharacterDied += OnCharacterDied;
+
+            _zen = new Zen(cfg, RunHoldsThisWorld, ReassertRunWorldModifiers);
+        }
+
+        /// <summary>
+        /// True while a run is live, or still owes the loaded world its restore. Zen may not hold a
+        /// world in either case: the run's originals and Zen's would be two records of one value.
+        /// A debt with no recorded world may be flushed anywhere, so it counts as this one.
+        /// </summary>
+        private bool RunHoldsThisWorld()
+        {
+            if (_active) return true;
+            if (!_restorePending) return false;
+            return _restoreWorldId == null || _restoreWorldId == WorldIdentifier();
+        }
+
+        /// <summary>
+        /// Writes the live run's world keys again from its own originals and config. Only for Zen's
+        /// defensive switch-off, which restores keys the two share (the stamina rates) to the values
+        /// Zen found, and would otherwise leave a live run without its baseline.
+        /// </summary>
+        private void ReassertRunWorldModifiers()
+        {
+            if (!_active) return;
+            _worldModifiers.ApplyBaseline(_cfg);
+            RefreshRateBoons();
+            OnHeatChanged();
         }
 
         // --- IRunService ---
@@ -2021,7 +2058,35 @@ namespace ICanShowYouTheWorld.RunMode
         /// and the lobby once opened over the intro (2026-10-06). Gated HERE, where the window reads,
         /// not where the offer is made, so an offer made the frame before the intro began waits too.
         /// </summary>
-        public bool WantsLobbyShown => LobbyOffer.Shows(_lobbyOfferPending, _active, PlayerInCutscene());
+        public bool WantsLobbyShown =>
+            LobbyOffer.Shows(_lobbyOfferPending, _active, PlayerInCutscene()) && ZenLetsLobbyOpen();
+
+        /// <summary>
+        /// The lobby waits until Zen has read this world's state, and does not open at all on a Zen
+        /// world: someone who chose a calm world did not ask to be offered a saga every time they
+        /// arrive. <see cref="SayZenWorldOnEntry"/> takes the offer instead.
+        /// </summary>
+        private bool ZenLetsLobbyOpen()
+        {
+            string world = WorldIdentifier();
+            return world != null && _zen.SettledWorld == world && !_zen.IsOn;
+        }
+
+        /// <summary>
+        /// On a Zen world the entry offer becomes one line, said once, after any cutscene, exactly
+        /// where the lobby would otherwise have opened.
+        /// </summary>
+        private void SayZenWorldOnEntry()
+        {
+            if (!_lobbyOfferPending || !_zen.IsOn || PlayerInCutscene()) return;
+
+            string world = WorldIdentifier();
+            if (world == null || _zen.SettledWorld != world) return;
+
+            _lobbyOfferPending = false;
+            try { _game?.ShowMessage("This world is calm. End opens the menu.", MessageType.Center); }
+            catch { /* a message is never worth a fault */ }
+        }
 
         private static bool PlayerInCutscene()
         {
@@ -2354,6 +2419,32 @@ namespace ICanShowYouTheWorld.RunMode
                     return;
                 }
 
+                // Zen must have read this world before the run reads it: a Zen world not yet
+                // re-asserted would hand the run Zen's values as the world's originals, and the run
+                // would put them back at its end. Zen settles on the first frame with a player, so
+                // this is a frame's wait at most.
+                string zenWorld = WorldIdentifier();
+                if (zenWorld == null || _zen.SettledWorld != zenWorld)
+                {
+                    Message("The world is still settling. Try again in a moment.");
+                    return;
+                }
+
+                // The saga takes the world as it was. Zen goes off BEFORE the run captures a single
+                // original (ApplyBaseline, below), because both write the same keys and the run must
+                // record the world's own values, not Zen's. The last step that may still refuse.
+                if (!_zen.SwitchOffForSaga(out bool zenWasOn))
+                {
+                    Message("Zen could not give this world back its own settings, so the saga did not begin. See the log.");
+                    return;
+                }
+                if (zenWasOn)
+                {
+                    // Top-left, so the saga's opening line in the centre does not erase it.
+                    try { _game?.ShowMessage("Zen is off for this world: the saga takes it as it was.", MessageType.TopLeft); }
+                    catch { /* a message is never worth a fault */ }
+                }
+
                 // --- Committed: from here on we mutate state. ---
                 // Legacy cheats first: Immunity/Gift's OFF toggles gate on CheatCommands.GodMode
                 // and are bracketed to run with it temporarily on if needed (see
@@ -2604,6 +2695,14 @@ namespace ICanShowYouTheWorld.RunMode
                 // do with the late acts. See CraftingSort: it asks the GAME to sort its own list.
                 _craftSort.Ensure(_cfg);
 
+                // Zen before the run, every frame, run or no run. Before, because on entering a world
+                // it must have read its state before two things in TickInner: the lobby deciding
+                // whether to open itself (it does not on a Zen world), and a saved run resuming (Zen
+                // gives way first, so the run reads the world's own values). Its own try, so a fault
+                // in Zen never costs the run its tick.
+                try { _zen.Tick(WorldIdentifier()); }
+                catch (Exception ex) { LogOnce("zen-tick", ex); }
+
                 TickInner(dt);
                 _consecutiveTickFailures = 0;
             }
@@ -2646,6 +2745,7 @@ namespace ICanShowYouTheWorld.RunMode
                 // precisely the state the offer exists for. The first version of this sat down there
                 // and could never have fired.
                 OfferLobbyOnWorldEntry();
+                SayZenWorldOnEntry();
                 TickAfterword(dt);
                 return;
             }

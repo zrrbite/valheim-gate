@@ -49,6 +49,7 @@ static class TestMain
         WayRulesTests.Run();
         WeaponOriginalsTests.Run();
         RunCoinsTests.Run();
+        ZenPlanTests.Run();
         Console.WriteLine(Check.Failures == 0 ? "ALL PASS" : $"{Check.Failures} FAILURES");
         return Check.Failures == 0 ? 0 : 1;
     }
