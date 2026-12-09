@@ -53,16 +53,29 @@ namespace ICanShowYouTheWorld.RunMode
         private const float MovingShipSpeed = 1.5f;
 
         /// <summary>
-        /// The categories a Built quest names, each a COMPILED class (the saga's PieceCategories rule: a
-        /// prefab name is asset data this build cannot verify, and a wrong one fails silently).
+        /// What a piece of each plain category a Built quest names IS: a COMPILED class (the saga's
+        /// PieceCategories rule: a prefab name is asset data this build cannot verify, and a wrong one fails
+        /// silently). A sign also wants words on it before it counts (<see cref="SignHasWords"/>); this is
+        /// only what it is, which is also what the self-check asks of a prefab.
         /// </summary>
-        private static readonly Dictionary<string, Func<Piece, bool>> BuildTests = new Dictionary<string, Func<Piece, bool>>
+        private static readonly Dictionary<string, Func<Piece, bool>> BuildKinds = new Dictionary<string, Func<Piece, bool>>
         {
             ["Fire"] = p => p.GetComponentInChildren<Fireplace>(true) != null,
             ["Cooking"] = p => p.GetComponentInChildren<CookingStation>(true) != null,
             ["Bed"] = p => p.GetComponentInChildren<Bed>(true) != null,
             ["Chest"] = p => p.GetComponentInChildren<Container>(true) != null,
+            ["Fermenter"] = p => p.GetComponentInChildren<Fermenter>(true) != null,
+            // The windmill prefab carries a Smelter (the grinding) and a Windmill (the turning sails).
+            ["Windmill"] = p => p.GetComponentInChildren<Windmill>(true) != null,
+            [ZenJournal.BuildSign] = p => p.GetComponentInChildren<Sign>(true) != null,
         };
+
+        /// <summary>
+        /// Every category's test, resolved once: a plain one from <see cref="BuildKinds"/>, "Comfort:&lt;Group&gt;"
+        /// from Piece.ComfortGroup by NAME (Enum.TryParse, never a number), and null for a name this build does
+        /// not know, which the self-check reports.
+        /// </summary>
+        private static readonly Dictionary<string, Func<Piece, bool>> KindCache = new Dictionary<string, Func<Piece, bool>>();
 
         /// <summary>Raised once when a quest is recorded done, with its id. Nothing listens yet: rewards come in a later batch.</summary>
         public event Action<string> QuestCompleted;
@@ -229,7 +242,7 @@ namespace ICanShowYouTheWorld.RunMode
         private void EvaluateQuests(Player player, List<ZenStage> open, float now)
         {
             _progress.Clear();
-            var reads = new QuestReads();
+            var reads = new QuestReads { Open = open };
             var doneNow = new List<ZenQuest>();
 
             foreach (var stage in open)
@@ -263,6 +276,7 @@ namespace ICanShowYouTheWorld.RunMode
         /// <summary>What one poll has already read, so twenty Have quests walk the inventory once.</summary>
         private sealed class QuestReads
         {
+            public List<ZenStage> Open;
             public Dictionary<string, int> Held;
             public bool ScannedBuilt;
         }
@@ -292,7 +306,7 @@ namespace ICanShowYouTheWorld.RunMode
                 case ZenQuestKind.Built:
                     if (!reads.ScannedBuilt && !_builtSeen.Contains(q.Param))
                     {
-                        ScanBuilt(player);
+                        ScanBuilt(player, reads.Open);
                         reads.ScannedBuilt = true;
                     }
                     current = _builtSeen.Contains(q.Param) ? 1f : 0f;
@@ -570,6 +584,10 @@ namespace ICanShowYouTheWorld.RunMode
                 case ZenJournal.CondInBiome:
                     return arg != null && InBiome(player, arg);
 
+                case ZenJournal.CondSitWithTame:
+                    // Cheapest first: the tame search walks every character in the scene.
+                    return Sitting(player) && CountTames(player, ZenJournal.AnyCreature, ZenJournal.QuietCompanyMetres) > 0f;
+
                 default:
                     return false;
             }
@@ -729,8 +747,11 @@ namespace ICanShowYouTheWorld.RunMode
             return token;
         }
 
-        /// <summary>Tamed creatures of these prefabs ("A|B"; "*" for any) within <see cref="ZenJournal.TameRadius"/>.</summary>
-        private static float CountTames(Player player, string param)
+        /// <summary>
+        /// Tamed creatures of these prefabs ("A|B"; "*" for any) within <paramref name="radius"/> metres,
+        /// <see cref="ZenJournal.TameRadius"/> unless said.
+        /// </summary>
+        private static float CountTames(Player player, string param, float radius = ZenJournal.TameRadius)
         {
             try
             {
@@ -745,7 +766,7 @@ namespace ICanShowYouTheWorld.RunMode
                 foreach (var c in all)
                 {
                     if (c == null || c.IsPlayer() || !c.IsTamed() || c.IsDead()) continue;
-                    if (Vector3.Distance(c.transform.position, here) > ZenJournal.TameRadius) continue;
+                    if (Vector3.Distance(c.transform.position, here) > radius) continue;
                     if (any || names.Contains(PrefabNameOf(c))) count++;
                 }
                 return count;
@@ -761,10 +782,24 @@ namespace ICanShowYouTheWorld.RunMode
 
         /// <summary>
         /// One scan for pieces the player built near them (Piece.IsCreator: placed by this profile, so not a
-        /// ruin and not a neighbour's house), latching each category seen for the session.
+        /// ruin and not a neighbour's house), latching each category seen for the session. Only the categories
+        /// an open quest still asks for are tested, and the scan stops once every one of them is seen.
         /// </summary>
-        private void ScanBuilt(Player player)
+        private void ScanBuilt(Player player, List<ZenStage> open)
         {
+            var wanted = new List<KeyValuePair<string, Func<Piece, bool>>>();
+            foreach (var stage in open ?? new List<ZenStage>())
+            {
+                foreach (var q in ZenJournal.QuestsOf(stage.Id))
+                {
+                    if (q.Kind != ZenQuestKind.Built || _doneSet.Contains(q.Id) || _builtSeen.Contains(q.Param)) continue;
+                    if (wanted.Any(w => w.Key == q.Param)) continue;
+                    var kind = KindTest(q.Param);
+                    if (kind != null) wanted.Add(new KeyValuePair<string, Func<Piece, bool>>(q.Param, kind));
+                }
+            }
+            if (wanted.Count == 0) return;
+
             _pieces.Clear();
             try { Piece.GetAllPiecesInRadius(player.transform.position, ZenJournal.BuildRadius, _pieces); }
             catch (Exception ex)
@@ -773,20 +808,81 @@ namespace ICanShowYouTheWorld.RunMode
                 return;
             }
 
+            int left = wanted.Count;
             foreach (var piece in _pieces)
             {
+                if (left == 0) break;
                 try
                 {
                     if (piece == null || !piece.IsCreator()) continue;
-                    foreach (var test in BuildTests)
-                        if (!_builtSeen.Contains(test.Key) && test.Value(piece)) _builtSeen.Add(test.Key);
                 }
-                catch { /* one odd piece must not hide the rest */ }
+                catch { continue; }
+
+                foreach (var w in wanted)
+                {
+                    if (_builtSeen.Contains(w.Key)) continue;
+                    try
+                    {
+                        if (!w.Value(piece)) continue;
+                        if (w.Key == ZenJournal.BuildSign && !SignHasWords(piece)) continue;   // blank: not yet
+                        _builtSeen.Add(w.Key);
+                        left--;
+                    }
+                    catch { /* one odd piece must not hide the rest */ }
+                }
             }
             _pieces.Clear();
         }
 
-        /// <summary>The player as they are now: foods eaten, a claimed bed, comfort, or a skill's level.</summary>
+        /// <summary>
+        /// A sign with words on it. Sign.GetText reads the sign's text widget, which shows the sign's
+        /// m_defaultText until someone writes on it (Sign.UpdateText reads the ZDO's text with m_defaultText
+        /// as the fallback, 1.0.32), so the default reads as blank too. Whitespace is blank.
+        /// </summary>
+        private static bool SignHasWords(Piece piece)
+        {
+            try
+            {
+                var sign = piece.GetComponentInChildren<Sign>(true);
+                if (sign == null) return false;
+
+                string text = sign.GetText()?.Trim();
+                if (string.IsNullOrEmpty(text)) return false;
+
+                string blank = sign.m_defaultText?.Trim();
+                return !string.Equals(text, blank, StringComparison.Ordinal);
+            }
+            catch { return false; }
+        }
+
+        /// <summary>The test for a Built category (what a piece of it is), or null for a name this build does not know.</summary>
+        private static Func<Piece, bool> KindTest(string category)
+        {
+            if (string.IsNullOrEmpty(category)) return null;
+            if (KindCache.TryGetValue(category, out var cached)) return cached;
+
+            Func<Piece, bool> test = null;
+            if (BuildKinds.TryGetValue(category, out var kind))
+            {
+                test = kind;
+            }
+            else
+            {
+                string groupName = ZenJournal.ComfortGroupOf(category);
+                if (groupName != null &&
+                    Enum.TryParse(groupName, false, out Piece.ComfortGroup group) &&
+                    group.ToString() == groupName &&   // a name, not "3": TryParse takes numbers too
+                    group != Piece.ComfortGroup.None)
+                {
+                    test = p => p.m_comfortGroup == group && p.m_comfort > 0;
+                }
+            }
+
+            KindCache[category] = test;
+            return test;
+        }
+
+        /// <summary>The player as they are now: foods eaten, a claimed bed, comfort, days lived in a row, or a skill's level.</summary>
         private float? ReadState(Player player, string param)
         {
             try
@@ -800,6 +896,9 @@ namespace ICanShowYouTheWorld.RunMode
                         return profile != null && profile.HaveCustomSpawnPoint() ? 1f : 0f;
                     case ZenJournal.StateComfort:
                         return player.GetComfortLevel();
+                    case ZenJournal.StateDaysInARow:
+                        // The stat itself, not a rise: a death sets it back to 0 (Player.OnDeath).
+                        return ReadStat(ZenJournal.DaysInARowStat);
                 }
 
                 if (param != null && param.StartsWith(ZenJournal.StateSkillPrefix, StringComparison.Ordinal))
@@ -927,10 +1026,11 @@ namespace ICanShowYouTheWorld.RunMode
         // --- Self-check ---
 
         /// <summary>
-        /// The third <c>Zen self-check:</c> line: every item, creature, stat, skill, biome and key the journal
-        /// names, resolved against the running game, with each one that fails named. A Picked item also needs
-        /// a pickable that yields it, or its quest can never move. Then the raven and the two private fields
-        /// the moments read.
+        /// The third <c>Zen self-check:</c> line: every item, creature, stat, skill, biome, key, state and
+        /// build category the journal names, resolved against the running game, with each one that fails
+        /// named. A Picked item also needs a pickable that yields it, or its quest can never move. Then the
+        /// raven and the two private fields the moments read. The fourth line names, for each build category,
+        /// how many prefabs are of it and up to four of them, or MISSING.
         /// </summary>
         public void LogSelfCheck()
         {
@@ -970,6 +1070,9 @@ namespace ICanShowYouTheWorld.RunMode
                 var keys = ZenJournal.Stages.Select(s => s.OpensWith)
                     .Concat(ZenJournal.Moments.Where(m => m.Kind == ZenMomentKind.KeyAppears).Select(m => m.Key))
                     .Where(k => k != null).Distinct().ToList();
+                var states = ZenJournal.StateNames();
+                var builds = ZenJournal.BuildNames();
+                var buildPrefabs = BuildPrefabs(builds);
 
                 int itemsOk = Count("item", items, IsItem);
                 int pickedOk = Count("picked", picked, n => IsItem(n) && pickSources.Contains(n));
@@ -982,11 +1085,14 @@ namespace ICanShowYouTheWorld.RunMode
                 int skillsOk = Count("skill", skills, n => ParseSkill(n).HasValue);
                 int biomesOk = Count("biome", biomes, n => ParseBiome(n).HasValue);
                 int keysOk = Count("key", keys, n => WorldModifiers.TryParseKey(n, out _));
+                int statesOk = Count("state", states, ZenJournal.IsKnownState);
+                int buildsOk = Count("build", builds, n => buildPrefabs.TryGetValue(n, out var found) && found != null && found.Count > 0);
 
                 string line = Tag + "Zen self-check: journal names " +
                               $"{itemsOk}/{items.Count} items, {pickedOk}/{picked.Count} picked (with a pickable), " +
                               $"{creaturesOk}/{creatures.Count} creatures, {statsOk}/{stats.Count} stats, " +
-                              $"{skillsOk}/{skills.Count} skills, {biomesOk}/{biomes.Count} biomes, {keysOk}/{keys.Count} keys";
+                              $"{skillsOk}/{skills.Count} skills, {biomesOk}/{biomes.Count} biomes, {keysOk}/{keys.Count} keys, " +
+                              $"{statesOk}/{states.Count} states, {buildsOk}/{builds.Count} builds";
                 line += missing.Count == 0 ? $" - all {total} resolve" : " (MISSING: " + string.Join(", ", missing.ToArray()) + ")";
 
                 bool ravenPrefab = Tutorial.instance != null && Tutorial.instance.m_ravenPrefab != null;
@@ -995,8 +1101,56 @@ namespace ICanShowYouTheWorld.RunMode
                 line += $"; TakeInput {(TakeInputMethod != null ? "found" : "not found (fallback)")}";
                 line += $"; hud fields {(HudQueueField != null && HudBiomeField != null && HudBiomeQueueField != null ? "found" : "partly missing (moments may overlap a message)")}.";
                 Debug.Log(line);
+
+                // What each Built category matches among the game's prefabs: which pieces carry a comfort
+                // group is prefab data, so this line is the only place it can be seen.
+                var parts = new List<string>();
+                foreach (var b in builds)
+                {
+                    buildPrefabs.TryGetValue(b, out var found);
+                    if (found == null) parts.Add($"{b} MISSING (not a category this build knows)");
+                    else if (found.Count == 0) parts.Add($"{b} MISSING (no prefab)");
+                    else
+                        parts.Add($"{b} OK ({found.Count}: " + string.Join(", ", found.Take(4).ToArray()) +
+                                  (found.Count > 4 ? ", ...)" : ")"));
+                }
+                Debug.Log(Tag + "Zen self-check: journal builds " + (parts.Count == 0 ? "none" : string.Join("; ", parts.ToArray())) + ".");
             }
             catch (Exception ex) { LogOnce("self-check", ex); }
+        }
+
+        /// <summary>
+        /// For each Built category, the prefabs in ZNetScene's list whose Piece is of it (a comfort group's
+        /// with comfort above 0); null for a category this build does not know. One pass over the prefabs.
+        /// </summary>
+        private static Dictionary<string, List<string>> BuildPrefabs(List<string> categories)
+        {
+            var result = new Dictionary<string, List<string>>();
+            var tests = new List<KeyValuePair<string, Func<Piece, bool>>>();
+            foreach (var c in categories)
+            {
+                var test = KindTest(c);
+                result[c] = test != null ? new List<string>() : null;
+                if (test != null) tests.Add(new KeyValuePair<string, Func<Piece, bool>>(c, test));
+            }
+
+            var scene = ZNetScene.instance;
+            if (tests.Count == 0 || scene == null || scene.m_prefabs == null) return result;
+
+            foreach (var go in scene.m_prefabs)
+            {
+                Piece piece;
+                try { piece = go != null ? go.GetComponent<Piece>() : null; }
+                catch { continue; }
+                if (piece == null) continue;
+
+                foreach (var t in tests)
+                {
+                    try { if (t.Value(piece)) result[t.Key].Add(go.name); }
+                    catch { /* one odd prefab must not hide the rest */ }
+                }
+            }
+            return result;
         }
 
         /// <summary>Every item prefab some pickable yields, from ZNetScene's prefab list.</summary>

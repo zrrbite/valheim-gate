@@ -30,14 +30,16 @@ namespace ICanShowYouTheWorld.RunMode
         Condition,
 
         /// <summary>
-        /// A piece the player built, of a category named by a COMPILED component (Fire, Cooking, Bed,
-        /// Chest), seen near the player. Once seen it stays done.
+        /// A piece the player built, seen near the player. Once seen it stays done. The category is a
+        /// COMPILED component (Fire, Cooking, Bed, Chest, Fermenter, Windmill, Sign: a sign with words
+        /// written on it), or "Comfort:&lt;Piece.ComfortGroup name&gt;" for a piece of that comfort group
+        /// that gives comfort (<see cref="ZenJournal.IsKnownBuildCategory"/>).
         /// </summary>
         Built,
 
         /// <summary>
         /// A reading of the player as they are now, at least Count: FoodSlotsFilled, SpawnPointSet,
-        /// Comfort, or Skill:&lt;Skills.SkillType name&gt;.
+        /// Comfort, DaysInARow, or Skill:&lt;Skills.SkillType name&gt;.
         /// </summary>
         State,
     }
@@ -101,8 +103,14 @@ namespace ICanShowYouTheWorld.RunMode
         /// </summary>
         public string Reward = ZenJournal.DefaultReward;
 
-        /// <summary>True for a quest borrowed from the saga's HEARTH track (the homestead steps).</summary>
+        /// <summary>True for a quest borrowed from the saga's HEARTH track (the homestead steps). Always Home too.</summary>
         public bool FromHearth;
+
+        /// <summary>
+        /// A homestead quest: home, food, animals, garden, rest, comfort. The page draws these first, under
+        /// "At home"; the rest (raw resources, foraging) are gathering, under "Out and about".
+        /// </summary>
+        public bool Home;
     }
 
     /// <summary>One Zen moment: a short line that comes unasked, once per character.</summary>
@@ -194,14 +202,60 @@ namespace ICanShowYouTheWorld.RunMode
         public const string StateSpawnPoint = "SpawnPointSet";
         public const string StateComfort = "Comfort";
 
+        /// <summary>
+        /// Days lived in a row: the ABSOLUTE value of <see cref="DaysInARowStat"/>, not a rise from a
+        /// baseline. Player.SurvivedOneDay raises it each morning (EnvMan.OnMorning) and Player.OnDeath sets
+        /// it back to 0, so a death starts the count again (1.0.32).
+        /// </summary>
+        public const string StateDaysInARow = "DaysInARow";
+
+        /// <summary>The vanilla stat <see cref="StateDaysInARow"/> reads, by name.</summary>
+        public const string DaysInARowStat = "ConsecutiveDaysSurvived";
+
         /// <summary>"Skill:Fishing": that skill's level.</summary>
         public const string StateSkillPrefix = "Skill:";
 
-        public static readonly IReadOnlyList<string> States = new[] { StateFoodSlots, StateSpawnPoint, StateComfort };
+        public static readonly IReadOnlyList<string> States = new[] { StateFoodSlots, StateSpawnPoint, StateComfort, StateDaysInARow };
 
         // --- Categories a Built quest names: each one a compiled component on the game side. ---
 
-        public static readonly IReadOnlyList<string> BuildCategories = new[] { "Fire", "Cooking", "Bed", "Chest" };
+        /// <summary>A sign counts only once it has words on it: a blank one is not yet a name for the place.</summary>
+        public const string BuildSign = "Sign";
+
+        public static readonly IReadOnlyList<string> BuildCategories = new[]
+        {
+            "Fire", "Cooking", "Bed", "Chest", "Fermenter", "Windmill", BuildSign,
+        };
+
+        /// <summary>"Comfort:Carpet": a piece of that comfort group that gives comfort.</summary>
+        public const string ComfortPrefix = "Comfort:";
+
+        /// <summary>
+        /// Piece.ComfortGroup's member names as Valheim 1.0.32 spells them, without None. NAMES, never the
+        /// enum's numbers: an enum stored as a number names something else after an update that inserts
+        /// a member (1.0.32's GlobalKeys).
+        /// </summary>
+        public static readonly IReadOnlyList<string> ComfortGroups = new[]
+        {
+            "Fire", "Bed", "Banner", "Chair", "Table", "Carpet", "Display", "Decor", "Garland", "Lantern", "Leisure",
+        };
+
+        /// <summary>"Comfort:Carpet" as "Carpet"; null for anything that is not a comfort category.</summary>
+        public static string ComfortGroupOf(string category)
+        {
+            if (category == null || !category.StartsWith(ComfortPrefix, StringComparison.Ordinal)) return null;
+            string group = category.Substring(ComfortPrefix.Length).Trim();
+            return group.Length > 0 ? group : null;
+        }
+
+        /// <summary>True for a Built category the game side can recognise: a plain one, or a known comfort group.</summary>
+        public static bool IsKnownBuildCategory(string category)
+        {
+            if (string.IsNullOrEmpty(category)) return false;
+            if (BuildCategories.Contains(category)) return true;
+            string group = ComfortGroupOf(category);
+            return group != null && ComfortGroups.Contains(group);
+        }
 
         /// <summary>"A high place": this far above the sea, in metres.</summary>
         public const float HighPlaceMetres = 120f;
@@ -226,9 +280,16 @@ namespace ICanShowYouTheWorld.RunMode
         /// <summary>"InBiome:Swamp": in that biome.</summary>
         public const string CondInBiome = "InBiome";
 
+        /// <summary>Sitting (as <see cref="CondFireSitNight"/> sits) with a tamed creature within <see cref="QuietCompanyMetres"/>.</summary>
+        public const string CondSitWithTame = "SitWithTame";
+
+        /// <summary>"Beside you": a tame this close counts as company.</summary>
+        public const float QuietCompanyMetres = 10f;
+
         public static readonly IReadOnlyList<string> Conditions = new[]
         {
             CondSunriseOutdoors, CondSunsetAtSea, CondFireSitNight, CondRainUnderRoof, CondHighAndStill, CondInBiome,
+            CondSitWithTame,
         };
 
         /// <summary>Heightmap.Biome's member names, as the game spells them (AshLands has a capital L).</summary>
@@ -315,105 +376,181 @@ namespace ICanShowYouTheWorld.RunMode
         // each prefab's data, so the decompile cannot show which pickables carry them. The per-item pickable
         // stat is raised by Pickable.Interact for every first pick, keyed by the item's prefab name, which
         // is a thing the code itself guarantees (1.0.32).
-
         //
         // The homestead quests (FromHearth) are the saga's HEARTH track, borrowed (owner, 2026-12-09) and
         // measured by Zen's own readers, not the saga's: those live on RunService and keep run state.
         // Where a HEARTH step and a Zen quest asked the same thing, one was kept: "Sleep through the night"
         // is "A bed of your own", "Tame a boar" is "A friend in the meadows", "Catch your first fish" is
-        // "The first catch". The saga's thane, its fish haul and its cooked-fish larder stay the saga's.
+        // "The first catch". The saga's thane and its fish haul stay the saga's; Zen keeps a larder of its
+        // own in the swamp ("Smoked fish").
         //
-        // Gathering (owner, 2026-12-09): two or three things to carry home from each stage's land.
+        // Home (owner, 2026-12-09): the HEARTH steps stopped after the Black Forest, and from the swamp on
+        // the journal was mostly "carry 20 X". Every stage now has homestead quests (home, food, animals,
+        // garden, rest, comfort), marked Home and listed FIRST in their stage; the page draws them under
+        // "At home". Gathering (two or three things to carry home from each land) comes after, under "Out
+        // and about". The order here is the page's order. Ids never change: the record stores them.
+        //
+        // CraftFood is raised by InventoryGui for a crafted Consumable whose name has no "bait" in it, so
+        // a cauldron's jam, soup or stew counts and meat grilled on a cooking station does not. It rises
+        // once per craft, not per serving: a batch of jam that makes several jars is one (1.0.32).
 
         public static readonly IReadOnlyList<ZenQuest> Quests = new List<ZenQuest>
         {
-            // The Meadows
+            // The Meadows: at home
             H(Q("mw-forage", "meadows", "Forage the meadows", "Pick up 12 things you were not carrying yet: berries, flint, feathers, resin.",
                 ZenQuestKind.Stat, "ItemsPickedUp", 12)),
+            H(Q("mw-roof", "meadows", "Raise a roof", "Build 6 pieces: walls, and a roof over them.", ZenQuestKind.Stat, "Builds", 6)),
+            H(Q("mw-fire", "meadows", "A fire of your own", "Build a fire. Not under a wooden floor.", ZenQuestKind.Built, "Fire", 1)),
+            H(Q("mw-cook", "meadows", "Something to cook on", "Build a cooking station over your fire.", ZenQuestKind.Built, "Cooking", 1)),
+            Home(Q("mw-supper", "meadows", "Supper", "Carry 5 cooked meat.", ZenQuestKind.Have, "CookedMeat|CookedDeerMeat", 5)),
+            H(Q("mw-meal", "meadows", "A proper meal", "Eat three different foods, so all three are in you at once.",
+                ZenQuestKind.State, StateFoodSlots, 3)),
+            H(Q("mw-claim", "meadows", "Somewhere to wake", "Build a bed under a roof and claim it.", ZenQuestKind.State, StateSpawnPoint, 1)),
+            Home(Q("mw-bed", "meadows", "A bed of your own", "Sleep the night in your own bed.", ZenQuestKind.Stat, "Sleep", 1)),
+            Home(Q("mw-rug", "meadows", "Something soft underfoot", "Lay a rug in your home. Four deer hides make one.",
+                ZenQuestKind.Built, ComfortPrefix + "Carpet", 1)),
+            Home(Q("mw-wall", "meadows", "Something on the wall", "Put a trophy on an item stand.", ZenQuestKind.Stat, "ItemStandUses", 1)),
+            Home(Q("mw-boar", "meadows", "A friend in the meadows", "Tame a boar, and keep it near.", ZenQuestKind.Tame, "Boar", 1)),
+            // A commandable tame (a wolf) raises TamedCommand instead of TamedPetting (Tameable.Interact).
+            Home(Q("mw-pet", "meadows", "A kind hand", "Pet your animals 10 times. Your wolves count.",
+                ZenQuestKind.Stat, "TamedPetting|TamedCommand", 10)),
+            Home(Q("mw-company", "meadows", "Quiet company", "Sit a while with one of your animals beside you.",
+                ZenQuestKind.Condition, CondSitWithTame, 1)),
+
+            // The Meadows: out and about
             Q("mw-berries", "meadows", "Raspberry season", "Pick 20 raspberries.", ZenQuestKind.Picked, "Raspberry", 20),
             Q("mw-wood", "meadows", "A woodpile", "Carry 50 wood.", ZenQuestKind.Have, "Wood", 50),
             Q("mw-stone", "meadows", "Stone for the hearth", "Carry 30 stone.", ZenQuestKind.Have, "Stone", 30),
             Q("mw-flint", "meadows", "Flint", "Carry 10 flint.", ZenQuestKind.Have, "Flint", 10),
-            H(Q("mw-roof", "meadows", "Raise a roof", "Build 6 pieces: walls, and a roof over them.", ZenQuestKind.Stat, "Builds", 6)),
-            H(Q("mw-fire", "meadows", "A fire of your own", "Build a fire. Not under a wooden floor.", ZenQuestKind.Built, "Fire", 1)),
-            H(Q("mw-cook", "meadows", "Something to cook on", "Build a cooking station over your fire.", ZenQuestKind.Built, "Cooking", 1)),
-            Q("mw-supper", "meadows", "Supper", "Carry 5 cooked meat.", ZenQuestKind.Have, "CookedMeat|CookedDeerMeat", 5),
-            H(Q("mw-meal", "meadows", "A proper meal", "Eat three different foods, so all three are in you at once.",
-                ZenQuestKind.State, StateFoodSlots, 3)),
-            H(Q("mw-claim", "meadows", "Somewhere to wake", "Build a bed under a roof and claim it.", ZenQuestKind.State, StateSpawnPoint, 1)),
-            Q("mw-bed", "meadows", "A bed of your own", "Sleep the night in your own bed.", ZenQuestKind.Stat, "Sleep", 1),
-            Q("mw-boar", "meadows", "A friend in the meadows", "Tame a boar, and keep it near.", ZenQuestKind.Tame, "Boar", 1),
-            Q("mw-wall", "meadows", "Something on the wall", "Put a trophy on an item stand.", ZenQuestKind.Stat, "ItemStandUses", 1),
 
-            // The Black Forest
+            // The Black Forest: at home
+            new ZenQuest
+            {
+                Id = "bf-home", Stage = "blackforest", Title = "Settle in",
+                How = "Spend 2 minutes at home: under a roof, in the fire's warmth, near your bed or workbench.",
+                Kind = ZenQuestKind.Stat, Param = "TimeInBase", Count = 120f, Unit = "min", UnitScale = 60f,
+                FromHearth = true, Home = true,
+            },
+            H(Q("bf-comfort", "blackforest", "Make it comfortable", "Reach comfort 5: a chair and a table, under the roof, near the fire.",
+                ZenQuestKind.State, StateComfort, 5)),
+            H(Q("bf-chest", "blackforest", "A chest", "Build a chest, for what you bring home.", ZenQuestKind.Built, "Chest", 1)),
+            Home(Q("bf-sign", "blackforest", "Name the place", "Put up a sign at home and write its name on it.",
+                ZenQuestKind.Built, BuildSign, 1)),
+            Home(Q("bf-banner", "blackforest", "Colour on the walls", "Hang a banner in your home.",
+                ZenQuestKind.Built, ComfortPrefix + "Banner", 1)),
+            Home(Q("bf-cauldron", "blackforest", "Something in the pot", "Cook at a cauldron 10 times: jam, soup or stew.",
+                ZenQuestKind.Stat, "CraftFood", 10)),
+            Home(Q("bf-garden", "blackforest", "A garden", "Harvest 10 crops you grew.", ZenQuestKind.Picked, "Carrot|Turnip|Onion", 10)),
+            Home(Q("bf-hive", "blackforest", "A hive of your own", "Take honey from a beehive you built.", ZenQuestKind.Stat, "BeesHarvested", 1)),
+            Home(Q("bf-catch", "blackforest", "The first catch", "Catch a fish.", ZenQuestKind.Stat, "FishCaught", 1)),
+            H(Q("bf-angler", "blackforest", "An evening at the water", "Reach fishing skill 10.", ZenQuestKind.State, StateSkillPrefix + "Fishing", 10)),
+            H(Q("bf-pen", "blackforest", "A pen of three", "Keep three tame animals near you. Two fed boar will raise a third.",
+                ZenQuestKind.Tame, AnyCreature, 3)),
+
+            // The Black Forest: out and about
             Q("bf-blueberries", "blackforest", "Blueberries in the dark wood", "Carry 20 blueberries.", ZenQuestKind.Have, "Blueberries", 20),
             Q("bf-mushrooms", "blackforest", "Mushrooms", "Pick 10 mushrooms.", ZenQuestKind.Picked, "Mushroom|MushroomYellow", 10),
             Q("bf-corewood", "blackforest", "Corewood", "Carry 20 corewood.", ZenQuestKind.Have, "RoundLog", 20),
             Q("bf-copper", "blackforest", "Copper", "Carry 20 copper ore.", ZenQuestKind.Have, "CopperOre", 20),
             Q("bf-tin", "blackforest", "Tin", "Carry 10 tin ore.", ZenQuestKind.Have, "TinOre", 10),
-            Q("bf-hive", "blackforest", "A hive of your own", "Take honey from a beehive you built.", ZenQuestKind.Stat, "BeesHarvested", 1),
-            Q("bf-catch", "blackforest", "The first catch", "Catch a fish.", ZenQuestKind.Stat, "FishCaught", 1),
-            H(Q("bf-angler", "blackforest", "An evening at the water", "Reach fishing skill 10.", ZenQuestKind.State, StateSkillPrefix + "Fishing", 10)),
-            Q("bf-garden", "blackforest", "A garden", "Harvest 10 crops you grew.", ZenQuestKind.Picked, "Carrot|Turnip|Onion", 10),
-            H(Q("bf-home", "blackforest", "Settle in", "Spend 2 minutes at home: under a roof, in the fire's warmth, near your bed or workbench.",
-                ZenQuestKind.Stat, "TimeInBase", 120)),
-            H(Q("bf-comfort", "blackforest", "Make it comfortable", "Reach comfort 5: a chair and a table, under the roof, near the fire.",
-                ZenQuestKind.State, StateComfort, 5)),
-            H(Q("bf-chest", "blackforest", "A chest", "Build a chest, for what you bring home.", ZenQuestKind.Built, "Chest", 1)),
-            H(Q("bf-pen", "blackforest", "A pen of three", "Keep three tame animals near you. Two fed boar will raise a third.",
-                ZenQuestKind.Tame, AnyCreature, 3)),
 
-            // The Swamp
+            // The Swamp: at home
+            Home(Q("sw-brew", "swamp", "Something brewing", "Build a fermenter. Mead wants time.", ZenQuestKind.Built, "Fermenter", 1)),
+            Home(Q("sw-mead", "swamp", "A mead of your own", "Carry a minor healing or stamina mead.", ZenQuestKind.Have, "MeadHealthMinor|MeadStaminaMinor", 1)),
+            Home(Q("sw-stew", "swamp", "Turnip stew", "Carry a bowl of turnip stew.", ZenQuestKind.Have, "TurnipStew", 1)),
+            Home(Q("sw-sausages", "swamp", "Sausages", "Carry 5 sausages.", ZenQuestKind.Have, "Sausages", 5)),
+            Home(Q("sw-fish", "swamp", "Fish in murky water", "Catch 3 fish.", ZenQuestKind.Stat, "FishCaught", 3)),
+            Home(Q("sw-larder", "swamp", "Smoked fish", "Carry 5 cooked fish.", ZenQuestKind.Have, "FishCooked", 5)),
+            Home(Q("sw-rain", "swamp", "Rain on the roof", "Wait out a rain under your roof.", ZenQuestKind.Condition, CondRainUnderRoof, 1)),
+            Home(Q("sw-days", "swamp", "Seven quiet days", "Live seven days in a row.", ZenQuestKind.State, StateDaysInARow, 7)),
+
+            // The Swamp: out and about
             Q("sw-turnips", "swamp", "Turnips", "Carry 10 turnips.", ZenQuestKind.Have, "Turnip", 10),
-            Q("sw-mead", "swamp", "A mead of your own", "Carry a minor healing or stamina mead.", ZenQuestKind.Have, "MeadHealthMinor|MeadStaminaMinor", 1),
-            Q("sw-fish", "swamp", "Fish in murky water", "Catch 3 fish.", ZenQuestKind.Stat, "FishCaught", 3),
-            Q("sw-stew", "swamp", "Turnip stew", "Carry a bowl of turnip stew.", ZenQuestKind.Have, "TurnipStew", 1),
             Q("sw-iron", "swamp", "Scrap iron", "Carry 20 scrap iron, from the sunken crypts.", ZenQuestKind.Have, "IronScrap", 20),
             Q("sw-bark", "swamp", "Ancient bark", "Carry 20 ancient bark.", ZenQuestKind.Have, "ElderBark", 20),
             Q("sw-guck", "swamp", "Guck", "Carry 10 guck.", ZenQuestKind.Have, "Guck", 10),
 
-            // The Mountains
-            Q("mt-wolf", "mountains", "A wolf at your side", "Tame a wolf, and keep it near.", ZenQuestKind.Tame, "Wolf", 1),
+            // The Mountains: at home
+            Home(Q("mt-comfort", "mountains", "A warm hall", "Reach comfort 7: a rug, a banner, a better bed, a finer seat.",
+                ZenQuestKind.State, StateComfort, 7)),
+            Home(Q("mt-armour", "mountains", "Your gear, on show", "Dress an armour stand.", ZenQuestKind.Stat, "ArmorStandUses", 1)),
+            Home(Q("mt-trophies", "mountains", "A trophy wall", "Put 5 more things on item stands.", ZenQuestKind.Stat, "ItemStandUses", 5)),
+            Home(Q("mt-onionsoup", "mountains", "Onion soup", "Carry a bowl of onion soup.", ZenQuestKind.Have, "OnionSoup", 1)),
+            Home(Q("mt-skewers", "mountains", "Wolf skewers", "Carry 3 wolf skewers.", ZenQuestKind.Have, "WolfMeatSkewer", 3)),
+            Home(Q("mt-wolf", "mountains", "A wolf at your side", "Tame a wolf, and keep it near.", ZenQuestKind.Tame, "Wolf", 1)),
+            Home(Q("mt-view", "mountains", "The view from up here", "Stand still on a high peak and look out a while.",
+                ZenQuestKind.Condition, CondHighAndStill, 1)),
+
+            // The Mountains: out and about
             Q("mt-firstlight", "mountains", "First light on the peaks", "Be outdoors in the mountains as the sun comes up.",
               ZenQuestKind.Condition, CondSunriseOutdoors + ":Mountain", 1),
-            Q("mt-onionsoup", "mountains", "Onion soup", "Carry a bowl of onion soup.", ZenQuestKind.Have, "OnionSoup", 1),
-            Q("mt-skewers", "mountains", "Wolf skewers", "Carry 3 wolf skewers.", ZenQuestKind.Have, "WolfMeatSkewer", 3),
             Q("mt-silver", "mountains", "Silver", "Carry 20 silver ore.", ZenQuestKind.Have, "SilverOre", 20),
             Q("mt-obsidian", "mountains", "Obsidian", "Carry 20 obsidian.", ZenQuestKind.Have, "Obsidian", 20),
             Q("mt-pelts", "mountains", "Wolf pelts", "Carry 5 wolf pelts.", ZenQuestKind.Have, "WolfPelt", 5),
 
-            // The Plains
-            Q("pl-lox", "plains", "A lox to ride", "Tame a lox, and keep it near.", ZenQuestKind.Tame, "Lox", 1),
-            Q("pl-bread", "plains", "Bread", "Carry 3 loaves of bread.", ZenQuestKind.Have, "Bread", 3),
-            Q("pl-cloudberries", "plains", "Cloudberries", "Carry 20 cloudberries.", ZenQuestKind.Have, "Cloudberry", 20),
+            // The Plains: at home
+            Home(Q("pl-comfort", "plains", "A hall worth coming home to", "Reach comfort 8.", ZenQuestKind.State, StateComfort, 8)),
+            Home(Q("pl-mill", "plains", "The mill turns", "Build a windmill, for flour.", ZenQuestKind.Built, "Windmill", 1)),
+            Home(Q("pl-fields", "plains", "Fields of your own", "Harvest 20 barley or flax.", ZenQuestKind.Picked, "Barley|Flax", 20)),
+            Home(Q("pl-bread", "plains", "Bread", "Carry 3 loaves of bread.", ZenQuestKind.Have, "Bread", 3)),
+            Home(Q("pl-feast", "plains", "A feast", "Make a feast, and carry it home.", ZenQuestKind.Have,
+                "FeastMeadows_Material|FeastBlackforest_Material|FeastSwamps_Material|FeastMountains_Material|FeastPlains_Material|" +
+                "FeastMistlands_Material|FeastOceans_Material|FeastAshlands_Material|FeastDeepNorth_Material", 1)),
+            Home(Q("pl-lox", "plains", "A lox to ride", "Tame a lox, and keep it near.", ZenQuestKind.Tame, "Lox", 1)),
             new ZenQuest
             {
                 Id = "pl-voyage", Stage = "plains", Title = "A long voyage", How = "Sail 3 km at the helm.",
                 Kind = ZenQuestKind.Stat, Param = "DistanceSailHelm", Count = 3000f, Unit = "km", UnitScale = 1000f,
+                Home = true,
             },
+            Home(Q("pl-sunset", "plains", "Into the sunset", "Be at sea, under sail, as the sun goes down.",
+                ZenQuestKind.Condition, CondSunsetAtSea, 1)),
+
+            // The Plains: out and about
+            Q("pl-cloudberries", "plains", "Cloudberries", "Carry 20 cloudberries.", ZenQuestKind.Have, "Cloudberry", 20),
             Q("pl-blackmetal", "plains", "Black metal", "Carry 20 black metal scrap.", ZenQuestKind.Have, "BlackMetalScrap", 20),
             Q("pl-barley", "plains", "Barley", "Carry 20 barley.", ZenQuestKind.Have, "Barley", 20),
             Q("pl-flax", "plains", "Flax", "Carry 20 flax.", ZenQuestKind.Have, "Flax", 20),
 
-            // The Mistlands
-            Q("ml-hen", "mistlands", "A hen of your own", "Keep a tame hen (or her chick) near you.", ZenQuestKind.Tame, "Hen|Chicken", 1),
-            Q("ml-chicken", "mistlands", "Honey-glazed chicken", "Carry one.", ZenQuestKind.Have, "HoneyGlazedChicken", 1),
-            Q("ml-salad", "mistlands", "Salad", "Carry a bowl of salad.", ZenQuestKind.Have, "Salad", 1),
+            // The Mistlands: at home
+            Home(Q("ml-comfort", "mistlands", "The warmest hall", "Reach comfort 10.", ZenQuestKind.State, StateComfort, 10)),
+            Home(Q("ml-lantern", "mistlands", "A light in the mist", "Make a dvergr lantern.", ZenQuestKind.Have, "Lantern", 1)),
+            Home(Q("ml-hen", "mistlands", "A hen of your own", "Keep a tame hen (or her chick) near you.", ZenQuestKind.Tame, "Hen|Chicken", 1)),
+            Home(Q("ml-henhouse", "mistlands", "A full henhouse", "Keep five hens near you. Fed hens lay eggs, and warm eggs hatch.",
+                ZenQuestKind.Tame, "Hen|Chicken", 5)),
+            Home(Q("ml-chicken", "mistlands", "Honey-glazed chicken", "Carry one.", ZenQuestKind.Have, "HoneyGlazedChicken", 1)),
+            Home(Q("ml-salad", "mistlands", "Salad", "Carry a bowl of salad.", ZenQuestKind.Have, "Salad", 1)),
+
+            // The Mistlands: out and about
             Q("ml-marble", "mistlands", "Black marble", "Carry 20 black marble.", ZenQuestKind.Have, "BlackMarble", 20),
             Q("ml-yggdrasil", "mistlands", "Yggdrasil wood", "Carry 20 yggdrasil wood.", ZenQuestKind.Have, "YggdrasilWood", 20),
             Q("ml-sap", "mistlands", "Sap", "Draw sap from a sap collector 3 times.", ZenQuestKind.Stat, "SapHarvested", 3),
 
-            // The Ashlands
-            Q("al-asksvin", "ashlands", "An asksvin of your own", "Tame an asksvin, and keep it near.", ZenQuestKind.Tame, "Asksvin", 1),
-            Q("al-tail", "ashlands", "Asksvin tail, grilled", "Carry 3 cooked asksvin tails.", ZenQuestKind.Have, "CookedAsksvinMeat", 3),
-            Q("al-broth", "ashlands", "Sizzling berry broth", "Carry a bowl.", ZenQuestKind.Have, "SizzlingBerryBroth", 1),
+            // The Ashlands: at home
+            new ZenQuest
+            {
+                Id = "al-home", Stage = "ashlands", Title = "Home, and cool air", How = "After the heat, spend 5 minutes at home.",
+                Kind = ZenQuestKind.Stat, Param = "TimeInBase", Count = 300f, Unit = "min", UnitScale = 60f, Home = true,
+            },
+            Home(Q("al-asksvin", "ashlands", "An asksvin of your own", "Tame an asksvin, and keep it near.", ZenQuestKind.Tame, "Asksvin", 1)),
+            Home(Q("al-tail", "ashlands", "Asksvin tail, grilled", "Carry 3 cooked asksvin tails.", ZenQuestKind.Have, "CookedAsksvinMeat", 3)),
+            Home(Q("al-broth", "ashlands", "Sizzling berry broth", "Carry a bowl.", ZenQuestKind.Have, "SizzlingBerryBroth", 1)),
+
+            // The Ashlands: out and about
             Q("al-ashwood", "ashlands", "Ashwood", "Carry 20 ashwood.", ZenQuestKind.Have, "Blackwood", 20),
             Q("al-grausten", "ashlands", "Grausten", "Carry 20 grausten.", ZenQuestKind.Have, "Grausten", 20),
             Q("al-flametal", "ashlands", "Flametal", "Carry 10 flametal ore.", ZenQuestKind.Have, "FlametalOreNew", 10),
 
-            // After the gods
-            Q("af-fire", "after", "The quiet after", "Sit by a fire at night.", ZenQuestKind.Condition, CondFireSitNight, 1),
-            Q("af-nights", "after", "Ten nights' sleep", "Sleep ten nights in your own bed.", ZenQuestKind.Stat, "Sleep", 10),
+            // After the gods: at home
+            Home(Q("af-fire", "after", "The quiet after", "Sit by a fire at night.", ZenQuestKind.Condition, CondFireSitNight, 1)),
+            Home(Q("af-nights", "after", "Ten nights' sleep", "Sleep ten nights in your own bed.", ZenQuestKind.Stat, "Sleep", 10)),
+            Home(Q("af-quiet", "after", "A quiet fortnight", "Live fourteen days in a row.", ZenQuestKind.State, StateDaysInARow, 14)),
+            Home(Q("af-comfort", "after", "A hall for the ages", "Reach comfort 12.", ZenQuestKind.State, StateComfort, 12)),
+            Home(Q("af-gardener", "after", "A gardener's year", "Harvest 100 crops: carrots, turnips, onions, barley, flax.",
+                ZenQuestKind.Picked, "Carrot|Turnip|Onion|Barley|Flax", 100)),
+            Home(Q("af-fishing", "after", "A life by the water", "Reach fishing skill 50.", ZenQuestKind.State, StateSkillPrefix + "Fishing", 50)),
+
+            // After the gods: out and about
             Q("af-lingonberries", "after", "Lingonberries", "Carry 20 lingonberries, from the frozen north.", ZenQuestKind.Have, "Lingonberry", 20),
             Q("af-moosehide", "after", "Moose hide", "Carry 5 moose hides.", ZenQuestKind.Have, "MooseHide", 5),
         };
@@ -433,6 +570,8 @@ namespace ICanShowYouTheWorld.RunMode
             // A commandable tame (a wolf) raises TamedCommand instead of TamedPetting (Tameable.Interact).
             M("gentle-hand", ZenMomentKind.StatRise, "TamedPetting|TamedCommand",
               "It leans into your hand."),
+            M("company", ZenMomentKind.Condition, CondSitWithTame,
+              "No need to say anything. It knows."),
             M("line-tight", ZenMomentKind.StatRise, "FishCaught",
               "The line goes tight, and for a moment there is only you and the water."),
             M("golden-water", ZenMomentKind.Condition, CondSunsetAtSea,
@@ -440,6 +579,9 @@ namespace ICanShowYouTheWorld.RunMode
             // Sleep rises on waking (Player.SetSleeping), and a bed must be yours to sleep in it.
             M("rested", ZenMomentKind.StatRise, "Sleep",
               "You wake rested. The day can wait a little."),
+            // CraftFood: a cauldron's dish (InventoryGui, for a crafted consumable that is not bait).
+            M("warm-pot", ZenMomentKind.StatRise, "CraftFood",
+              "Something warm in the pot. The whole house smells of it."),
 
             // A new land. The raven cannot land on water (Raven.FindSpawnPoint wants solid ground at the
             // player's height), so the ocean's line is a centre line.
@@ -501,6 +643,21 @@ namespace ICanShowYouTheWorld.RunMode
         {
             var quests = QuestsOf(stageId).ToList();
             return quests.Count > 0 && done != null && quests.All(q => done.Contains(q.Id));
+        }
+
+        /// <summary>
+        /// How many of these done ids are Home quests this build knows: each counted once, unknown ids
+        /// (a later build's, or junk) ignored. What a later batch will scale the player's power on.
+        /// </summary>
+        public static int HomeQuestsDone(IEnumerable<string> doneIds)
+        {
+            if (doneIds == null) return 0;
+
+            var home = new HashSet<string>(Quests.Where(q => q.Home).Select(q => q.Id));
+            var counted = new HashSet<string>();
+            foreach (var id in doneIds)
+                if (id != null && home.Contains(id)) counted.Add(id);
+            return counted.Count;
         }
 
         // --- Quest progress ---
@@ -592,7 +749,9 @@ namespace ICanShowYouTheWorld.RunMode
         }
 
         /// <summary>
-        /// The page: the open stages, FURTHEST first, each with its quests in table order.
+        /// The page: the open stages, FURTHEST first, each with its Home quests first and then the rest,
+        /// each group in table order (the table is written that way; this keeps it so if an entry is
+        /// misplaced). The window only puts a label over each group.
         /// <paramref name="progress"/> holds the last reading per quest id; a quest done reads full.
         /// </summary>
         public static List<ZenStageView> BuildView(IList<ZenStage> open, ICollection<string> done,
@@ -607,7 +766,7 @@ namespace ICanShowYouTheWorld.RunMode
                 if (stage == null) continue;
 
                 var sv = new ZenStageView { Stage = stage, Complete = StageComplete(stage.Id, done) };
-                foreach (var q in QuestsOf(stage.Id))
+                foreach (var q in QuestsOf(stage.Id).OrderBy(q => q.Home ? 0 : 1))   // stable: table order within a group
                 {
                     bool isDone = done != null && done.Contains(q.Id);
                     float p = isDone ? q.Count
@@ -731,15 +890,28 @@ namespace ICanShowYouTheWorld.RunMode
             param != null && (States.Contains(param) ||
                               (param.StartsWith(StateSkillPrefix, StringComparison.Ordinal) && param.Length > StateSkillPrefix.Length));
 
-        /// <summary>Every stat name a Stat quest or a StatRise moment names, once each.</summary>
+        /// <summary>
+        /// Every stat name a Stat quest or a StatRise moment names, and every stat a State quest reads
+        /// (DaysInARow is <see cref="DaysInARowStat"/>), once each.
+        /// </summary>
         public static List<string> StatNames()
         {
             var names = NamesOf(ZenQuestKind.Stat);
             foreach (var m in Moments.Where(m => m.Kind == ZenMomentKind.StatRise))
                 foreach (var n in ItemSources.Alternatives(m.Param))
                     if (!names.Contains(n)) names.Add(n);
+            if (Quests.Any(q => q.Kind == ZenQuestKind.State && q.Param == StateDaysInARow) && !names.Contains(DaysInARowStat))
+                names.Add(DaysInARowStat);
             return names;
         }
+
+        /// <summary>Every category a Built quest names, once each, known or not (the self-check says which).</summary>
+        public static List<string> BuildNames() =>
+            Quests.Where(q => q.Kind == ZenQuestKind.Built && !string.IsNullOrEmpty(q.Param)).Select(q => q.Param).Distinct().ToList();
+
+        /// <summary>Every reading a State quest names, once each, known or not (the self-check says which).</summary>
+        public static List<string> StateNames() =>
+            Quests.Where(q => q.Kind == ZenQuestKind.State && !string.IsNullOrEmpty(q.Param)).Select(q => q.Param).Distinct().ToList();
 
         /// <summary>Every biome name a condition or a moment names, once each.</summary>
         public static List<string> BiomesNamed()
@@ -771,10 +943,18 @@ namespace ICanShowYouTheWorld.RunMode
         private static ZenQuest Q(string id, string stage, string title, string how, ZenQuestKind kind, string param, float count) =>
             new ZenQuest { Id = id, Stage = stage, Title = title, How = how, Kind = kind, Param = param, Count = count };
 
-        /// <summary>Marks a quest as borrowed from the saga's HEARTH track.</summary>
+        /// <summary>Marks a quest as borrowed from the saga's HEARTH track, and so a homestead quest.</summary>
         private static ZenQuest H(ZenQuest q)
         {
             q.FromHearth = true;
+            q.Home = true;
+            return q;
+        }
+
+        /// <summary>Marks a quest as a homestead quest of Zen's own.</summary>
+        private static ZenQuest Home(ZenQuest q)
+        {
+            q.Home = true;
             return q;
         }
 

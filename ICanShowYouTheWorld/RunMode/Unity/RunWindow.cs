@@ -3154,8 +3154,9 @@ namespace ICanShowYouTheWorld.RunMode
 
         /// <summary>
         /// The journal: the road for the furthest open stage, then every open stage, furthest first, each
-        /// quest with its title, how, and progress, ticked when done. Closed stages are not shown. A done
-        /// quest drops its how-line, so the earlier stages shrink as they are lived in.
+        /// quest with its title, how, and progress, ticked when done. Within a stage the homestead quests
+        /// come first under "At home", then the gathering under "Out and about". Closed stages are not
+        /// shown. A done quest drops its how-line, so the earlier stages shrink as they are lived in.
         /// </summary>
         private void DrawZenJournal()
         {
@@ -3193,8 +3194,21 @@ namespace ICanShowYouTheWorld.RunMode
                     GUILayout.Label(stage.Complete ? stage.Stage.Title + "  ✓" : stage.Stage.Title, RunTheme.Body);
                     GUI.contentColor = Color.white;
 
+                    // The view lists Home quests first (ZenJournal.BuildView), so each label is drawn once,
+                    // over the first quest of its group, and only when the group has one.
+                    bool? group = null;
                     foreach (var q in stage.Quests)
                     {
+                        bool home = q.Quest != null && q.Quest.Home;
+                        if (group != home)
+                        {
+                            if (group.HasValue) GUILayout.Space(2f);
+                            group = home;
+                            GUI.contentColor = RunTheme.TextMuted;
+                            GUILayout.Label(home ? "At home" : "Out and about", RunTheme.Small);
+                            GUI.contentColor = Color.white;
+                        }
+
                         if (q.Done)
                         {
                             GUI.contentColor = RunTheme.CompleteGreen;

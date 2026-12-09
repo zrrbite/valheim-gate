@@ -11,6 +11,7 @@ static class ZenJournalTests
     public static void Run()
     {
         TableTests();
+        HomeTests();
         StageTests();
         ProgressTests();
         ViewTests();
@@ -54,7 +55,7 @@ static class ZenJournalTests
         }), "every condition quest names a known condition (and a known biome)");
         Check.That(ZenJournal.Quests.Where(q => q.Kind == ZenQuestKind.State).All(q => ZenJournal.IsKnownState(q.Param)),
             "every state quest names a reading the game side has");
-        Check.That(ZenJournal.Quests.Where(q => q.Kind == ZenQuestKind.Built).All(q => ZenJournal.BuildCategories.Contains(q.Param)),
+        Check.That(ZenJournal.Quests.Where(q => q.Kind == ZenQuestKind.Built).All(q => ZenJournal.IsKnownBuildCategory(q.Param)),
             "every built quest names a category the game side can recognise");
 
         // The things the spec's first draft and the HEARTH borrow had in common, kept once.
@@ -85,6 +86,150 @@ static class ZenJournalTests
         Check.That(ZenJournal.Stages.Skip(1).All(s => gods.Any(g => g.Key == s.OpensWith)),
             "every god whose fall opens a stage has a moment");
         Check.That(ZenJournal.BiomesNamed().All(b => ZenJournal.BiomeNames.Contains(b)), "every biome named resolves to a known name");
+    }
+
+    // The homestead batch (owner, 2026-12-09): id, stage, kind, parameter, count, as asked.
+    static readonly (string Id, string Stage, ZenQuestKind Kind, string Param, float Count)[] NewHome =
+    {
+        ("mw-rug", "meadows", ZenQuestKind.Built, "Comfort:Carpet", 1),
+        ("mw-pet", "meadows", ZenQuestKind.Stat, "TamedPetting|TamedCommand", 10),
+        ("mw-company", "meadows", ZenQuestKind.Condition, "SitWithTame", 1),
+        ("bf-sign", "blackforest", ZenQuestKind.Built, "Sign", 1),
+        ("bf-banner", "blackforest", ZenQuestKind.Built, "Comfort:Banner", 1),
+        ("bf-cauldron", "blackforest", ZenQuestKind.Stat, "CraftFood", 10),
+        ("sw-rain", "swamp", ZenQuestKind.Condition, "RainUnderRoof", 1),
+        ("sw-brew", "swamp", ZenQuestKind.Built, "Fermenter", 1),
+        ("sw-larder", "swamp", ZenQuestKind.Have, "FishCooked", 5),
+        ("sw-sausages", "swamp", ZenQuestKind.Have, "Sausages", 5),
+        ("sw-days", "swamp", ZenQuestKind.State, "DaysInARow", 7),
+        ("mt-comfort", "mountains", ZenQuestKind.State, "Comfort", 7),
+        ("mt-armour", "mountains", ZenQuestKind.Stat, "ArmorStandUses", 1),
+        ("mt-trophies", "mountains", ZenQuestKind.Stat, "ItemStandUses", 5),
+        ("mt-view", "mountains", ZenQuestKind.Condition, "HighAndStill", 1),
+        ("pl-comfort", "plains", ZenQuestKind.State, "Comfort", 8),
+        ("pl-mill", "plains", ZenQuestKind.Built, "Windmill", 1),
+        ("pl-fields", "plains", ZenQuestKind.Picked, "Barley|Flax", 20),
+        ("pl-feast", "plains", ZenQuestKind.Have,
+            "FeastMeadows_Material|FeastBlackforest_Material|FeastSwamps_Material|FeastMountains_Material|FeastPlains_Material|" +
+            "FeastMistlands_Material|FeastOceans_Material|FeastAshlands_Material|FeastDeepNorth_Material", 1),
+        ("pl-sunset", "plains", ZenQuestKind.Condition, "SunsetAtSea", 1),
+        ("ml-henhouse", "mistlands", ZenQuestKind.Tame, "Hen|Chicken", 5),
+        ("ml-comfort", "mistlands", ZenQuestKind.State, "Comfort", 10),
+        ("ml-lantern", "mistlands", ZenQuestKind.Have, "Lantern", 1),
+        ("al-home", "ashlands", ZenQuestKind.Stat, "TimeInBase", 300),
+        ("af-comfort", "after", ZenQuestKind.State, "Comfort", 12),
+        ("af-fishing", "after", ZenQuestKind.State, "Skill:Fishing", 50),
+        ("af-gardener", "after", ZenQuestKind.Picked, "Carrot|Turnip|Onion|Barley|Flax", 100),
+        ("af-quiet", "after", ZenQuestKind.State, "DaysInARow", 14),
+    };
+
+    // Quests that were there before the batch and are homestead quests too.
+    static readonly string[] MarkedHome =
+    {
+        "mw-supper", "mw-bed", "mw-boar", "mw-wall", "bf-hive", "bf-catch", "bf-garden", "sw-mead", "sw-fish", "sw-stew",
+        "mt-wolf", "mt-onionsoup", "mt-skewers", "pl-lox", "pl-bread", "pl-voyage", "ml-hen", "ml-chicken", "ml-salad",
+        "al-asksvin", "al-tail", "al-broth", "af-fire", "af-nights",
+    };
+
+    // Raw resources and foraging: these stay gathering.
+    static readonly string[] Gathering =
+    {
+        "mw-berries", "mw-wood", "mw-stone", "mw-flint", "bf-blueberries", "bf-mushrooms", "bf-corewood", "bf-copper", "bf-tin",
+        "sw-turnips", "sw-iron", "sw-bark", "sw-guck", "mt-silver", "mt-obsidian", "mt-pelts", "pl-cloudberries",
+        "pl-blackmetal", "pl-barley", "pl-flax", "ml-marble", "ml-yggdrasil", "ml-sap", "al-ashwood", "al-grausten",
+        "al-flametal", "af-lingonberries", "af-moosehide",
+    };
+
+    static void HomeTests()
+    {
+        var ids = ZenJournal.Quests.Select(q => q.Id).ToList();
+
+        foreach (var n in NewHome)
+        {
+            var q = ZenJournal.QuestById(n.Id);
+            Check.That(q != null && ids.Count(i => i == n.Id) == 1, $"the new quest {n.Id} is there, once");
+            if (q == null) continue;
+            Check.That(q.Home && !q.FromHearth, $"{n.Id} is a homestead quest of Zen's own");
+            Check.That(q.Stage == n.Stage && q.Kind == n.Kind && q.Param == n.Param && q.Count == n.Count,
+                $"{n.Id} sits in {n.Stage} and measures {n.Kind} {n.Param} x{n.Count}");
+            Check.That(!string.IsNullOrEmpty(q.Title) && !string.IsNullOrEmpty(q.How) && !q.How.Contains("\n"),
+                $"{n.Id} has a title and a one-line how");
+        }
+        Check.That(MarkedHome.All(id => ZenJournal.QuestById(id)?.Home == true), "the existing homestead quests are marked Home");
+        Check.That(Gathering.All(id => ZenJournal.QuestById(id) != null && !ZenJournal.QuestById(id).Home),
+            "raw resources and foraging stay gathering");
+        Check.That(ZenJournal.Quests.Where(q => q.FromHearth).All(q => q.Home), "every borrowed HEARTH quest is Home");
+
+        foreach (var stage in ZenJournal.Stages)
+        {
+            var quests = ZenJournal.QuestsOf(stage.Id).ToList();
+            Check.That(quests.Count(q => q.Home) >= 3, $"{stage.Id} has at least three homestead quests");
+            int firstGathering = quests.FindIndex(q => !q.Home);
+            Check.That(firstGathering < 0 || quests.Skip(firstGathering).All(q => !q.Home),
+                $"{stage.Id} lists its homestead quests before its gathering");
+        }
+
+        // Built categories.
+        Check.That(!ZenJournal.ComfortGroups.Contains("None"), "'None' is not a comfort group a quest can name");
+        Check.That(ZenJournal.ComfortGroups.SequenceEqual(new[]
+            { "Fire", "Bed", "Banner", "Chair", "Table", "Carpet", "Display", "Decor", "Garland", "Lantern", "Leisure" }),
+            "the comfort groups are Piece.ComfortGroup's names as 1.0.32 spells them");
+        var comfortParams = ZenJournal.Quests.Where(q => q.Kind == ZenQuestKind.Built && q.Param.StartsWith(ZenJournal.ComfortPrefix)).ToList();
+        Check.That(comfortParams.Count >= 2 && comfortParams.All(q => ZenJournal.ComfortGroups.Contains(ZenJournal.ComfortGroupOf(q.Param))),
+            "every Comfort:<Group> quest names a known comfort group");
+        Check.That(ZenJournal.IsKnownBuildCategory("Comfort:Carpet") && ZenJournal.IsKnownBuildCategory("Sign") &&
+                   ZenJournal.IsKnownBuildCategory("Fermenter") && ZenJournal.IsKnownBuildCategory("Windmill") &&
+                   ZenJournal.IsKnownBuildCategory("Fire"),
+            "plain and comfort categories are known");
+        Check.That(!ZenJournal.IsKnownBuildCategory("Comfort:None") && !ZenJournal.IsKnownBuildCategory("Comfort:") &&
+                   !ZenJournal.IsKnownBuildCategory("Comfort:3") && !ZenJournal.IsKnownBuildCategory("Comfort:carpet") &&
+                   !ZenJournal.IsKnownBuildCategory("Portal") && !ZenJournal.IsKnownBuildCategory(null) &&
+                   !ZenJournal.IsKnownBuildCategory("Carpet"),
+            "None, a number, a wrong case, a bare group and an unknown category are not");
+        Check.That(ZenJournal.ComfortGroupOf("Comfort:Banner") == "Banner" && ZenJournal.ComfortGroupOf("Sign") == null &&
+                   ZenJournal.ComfortGroupOf(null) == null, "a comfort category splits into its group");
+        Check.That(ZenJournal.BuildNames().All(ZenJournal.IsKnownBuildCategory) && ZenJournal.BuildNames().Contains("Comfort:Banner"),
+            "the self-check's build list is every category a quest names, all known");
+        Check.That(ZenJournal.StateNames().All(ZenJournal.IsKnownState) && ZenJournal.StateNames().Contains(ZenJournal.StateDaysInARow),
+            "the self-check's state list is every reading a quest names, all known");
+
+        // States and conditions.
+        Check.That(ZenJournal.States.Contains("DaysInARow") && ZenJournal.IsKnownState(ZenJournal.StateDaysInARow),
+            "DaysInARow is a reading the game side has");
+        Check.That(ZenJournal.StatNames().Contains("ConsecutiveDaysSurvived"),
+            "the self-check resolves the stat DaysInARow reads");
+        Check.That(ZenJournal.Conditions.Contains("SitWithTame") && ZenJournal.QuietCompanyMetres == 10f,
+            "SitWithTame is a condition, with company within ten metres");
+        Check.That(new[] { "TamedPetting", "TamedCommand", "CraftFood", "ArmorStandUses", "TimeInBase" }.All(ZenJournal.StatNames().Contains),
+            "the self-check resolves the new stats");
+        Check.That(new[] { "FishCooked", "Sausages", "Lantern", "FeastMeadows_Material", "FeastDeepNorth_Material" }.All(ZenJournal.ItemNames().Contains),
+            "the self-check resolves the new items");
+
+        // The moments.
+        var pot = ZenJournal.MomentById("warm-pot");
+        Check.That(pot != null && pot.Kind == ZenMomentKind.StatRise && pot.Param == "CraftFood" &&
+                   pot.Line == "Something warm in the pot. The whole house smells of it.", "the warm-pot moment");
+        var company = ZenJournal.MomentById("company");
+        Check.That(company != null && company.Kind == ZenMomentKind.Condition && company.Param == ZenJournal.CondSitWithTame &&
+                   company.Line == "No need to say anything. It knows.", "the company moment");
+
+        // How many homestead quests are done.
+        Check.That(ZenJournal.HomeQuestsDone(null) == 0 && ZenJournal.HomeQuestsDone(new string[0]) == 0, "nothing done, no homestead");
+        Check.That(ZenJournal.HomeQuestsDone(new[] { "mw-rug", "mw-rug", "mw-fire", "mw-berries", "from-a-later-build", null, "" }) == 2,
+            "HomeQuestsDone counts each Home id once, and ignores gathering, unknown ids and junk");
+        Check.That(ZenJournal.HomeQuestsDone(ids) == ZenJournal.Quests.Count(q => q.Home), "every quest done: every homestead quest");
+
+        // The page: Home first in each stage.
+        var view = ZenJournal.BuildView(ZenJournal.OpenStages(ZenJournal.Stages.Where(s => s.OpensWith != null).Select(s => s.OpensWith)),
+                                        new HashSet<string>(), null);
+        Check.That(view.All(sv =>
+        {
+            int first = sv.Quests.FindIndex(q => !q.Quest.Home);
+            return first < 0 || sv.Quests.Skip(first).All(q => !q.Quest.Home);
+        }), "the page lists each stage's homestead quests first");
+
+        Check.That(ZenJournal.ProgressText(ZenJournal.QuestById("al-home"), 150f) == "2.5 / 5 min", "time at home reads in minutes");
+        Check.That(ZenJournal.ProgressText(ZenJournal.QuestById("bf-home"), 60f) == "1 / 2 min", "so does the first one");
     }
 
     static void StageTests()
