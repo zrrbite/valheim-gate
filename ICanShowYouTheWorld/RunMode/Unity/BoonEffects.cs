@@ -1669,7 +1669,7 @@ namespace ICanShowYouTheWorld.RunMode
             if (_emberFlames == null) return;
             foreach (var go in _emberFlames)
             {
-                try { if (go != null) UnityEngine.Object.Destroy(go); } catch { }
+                try { NetObjects.Destroy(go); } catch { }   // the flames are effect prefabs, which can carry a ZNetView
             }
             _emberFlames = null;
         }

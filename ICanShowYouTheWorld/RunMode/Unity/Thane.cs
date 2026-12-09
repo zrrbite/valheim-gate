@@ -604,7 +604,7 @@ namespace ICanShowYouTheWorld.RunMode
         {
             try
             {
-                if (_body != null) UnityEngine.Object.Destroy(_body);
+                NetObjects.Destroy(_body);   // through ZNetScene: a plain Destroy leaves a dead view registered
             }
             catch { }
 
