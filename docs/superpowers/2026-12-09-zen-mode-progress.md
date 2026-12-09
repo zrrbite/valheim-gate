@@ -74,3 +74,15 @@ being played. Its verdict may still reshape this phase.
 ### What to play (milestone 2)
 
 Written when the phase is built.
+
+## Phase 2b - Zen's powers
+
+Asked by the owner 2026-12-09 while milestone 1 was being played; designed the same day (spec, "2b in
+detail"). Starts when phase 2's journal is in, since both edit `Zen.cs` and the ZEN page.
+
+- [ ] Part A: `ZenPowers` host (Zen's own engine, effects, skill ledger, per-character state, respawn), the
+      Zen pool, an offer per quest done, Homeward and Packbrother from the start, the ability bar and the
+      offer card outside a run, Plenty and Keen tools, Kind weather's frost as a claim, GM toggles off and GM
+      keys gated while Zen is on, every exit unwinding in order
+- [ ] Part B: ship fittings outside a run, per character, sail and hull priced in materials
+- [ ] Build clean, tests ALL PASS

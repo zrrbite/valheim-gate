@@ -217,8 +217,66 @@ farmed manually for max zen mode." And: "We will adjust as we go."
   still farming by hand, so it keeps to the rewards rule above.
 - What a boon changes on the character is lent and given back, exactly as the saga's are: Zen's boons work
   only while Zen is on, and nothing they grant may stick to a character that leaves Zen or begins a saga.
-- Designed in detail once the boon system has been read for what it takes outside a run (in progress,
-  2026-12-09).
+
+### 2b in detail (designed 2026-12-09 from a read of the boon system)
+
+**Why it needs a host.** Every boon runs only during a run, not because `BoonEngine` or `BoonEffects` need
+one (both are plain instance classes) but because `RunService.TickInner` returns early without a run, and
+the ticks, keys, poll, respawn handling and save all sit below that return. Zen gets its own host,
+`ZenPowers`, owned by `Zen`: a second `BoonEngine` and `BoonEffects`, its own skill-loan ledger, its own
+persistence, input, cards and ability bar. Safe because Zen and a run never share a world, **provided each
+side fully unwinds before the other starts**.
+
+**The pool Zen deals from** (`RunService.DefaultBoons()` filtered; general boons only, dealt one offer per
+quest done, pick one of three, the saga's 45 s stow and End recall):
+
+- In: fleet, sharp, mule, hearty, stuffed, tireless, woodsman, miner, wayfarer, steady, irongut, coldblood,
+  fireblood, thickskin, hardshell, bloodthirst, relentless (on kills, through Zen's own subscription to
+  `GameEvents.OnCharacterDied`), glasscannon, reckless, wind, ember, way (Waystone: recharged by one when a
+  god falls, which fits the road), mend, farsight. Gates (`MinBosses`) work from the world's boss keys.
+- Out: windfall (gives items); stoker, slowburn, forgefed, kindling (heat or run rewards); study and bounty
+  (world rates; would need Zen to re-apply boon rates after every toggle change, deferred); every way boon
+  as a deal (their keys collide on the rungs).
+- When the pool runs dry, a quest gives its journal line and nothing more, for now ("we will adjust as we
+  go").
+- Boons are **not** taken on death in Zen.
+
+**From the start** (granted on the first Zen world, kept with the character):
+
+- **Homeward**: a copy of the saga's `TryHomeward` without the run guard and without charges: to the claimed
+  bed, free, on `zenHomewardCooldownMinutes` (default 5). Keypad 9 / `9`.
+- **Packbrother** (`brother`, granted): two named tame wolves, three after Bonemass, Keypad 7 / `U`. Not
+  saved; they stay behind on a teleport and come again at the next call.
+
+**Two new toggles** (on by default): **Plenty** (`ResourceRate` x2, through Zen's world keys) and **Keen
+tools** (chop and pickaxe damage x`zenToolDamage`, default 2, through Zen's `BoonEffects` as a tools-only
+factor inside the one weapon-originals owner, never a second one; the x2.5 ceiling holds on the product;
+refreshed on the poll so a tool equipped later is boosted).
+
+**State, per character** (`m_customData`): held boons and charges, offers waiting, the skill loans'
+originals, the fittings. Skill levels are written into the character file at logout, before Zen notices the
+world has gone, so the loans' originals are saved beside them in the same profile save, and **every world
+entry where Zen is not on gives the loans back** (Zen ticks before a run resumes). Passives are re-applied on
+entering a Zen world and on respawn (the run's `DetectRespawnAndReapplyPassives`); summon cooldowns start at
+zero.
+
+**Order on every exit** (switched off, `SwitchOffForSaga`, leaving the world): `UnapplyAll`, then the skill
+loans given back, then the fittings restored, then the world keys. All before `SwitchOffForSaga` returns
+true, or the run would capture boosted weapons and skills as its originals.
+
+**Also:** Kind weather's frost becomes a claim inside Zen's `BoonEffects` (two writers on
+`m_damageModifiers` corrupt each other); the legacy GM toggles are forced off when Zen comes on, as
+`StartRun` does; and in a dev build the GM keys are gated while Zen is on, as they are during a run, because
+Keypad 7, 9, 0, Insert, PageDown and Up are GM keys outside a run.
+
+**Ship fittings** (the saga's `ShipFittings` and `Shipwright`, per character): Sail I-III, Hull I-III,
+Wind-horn, Ward I-III, Fire-tar, bought at the helm with Shift+E outside a run. Prices: **sail and hull in
+materials, the rest in coins**, because coins are scarce outside the saga. First guesses, to be checked
+against the catalogue: Sail I 10 deer hide, II 10 troll hide, III 20 linen thread; Hull I 20 core wood + 20
+resin, II 40 bronze nails, III 40 iron nails; Wind-horn 200 coins; Ward 100 / 250 / 450 coins; Fire-tar
+30 tar, from the Ashlands stage. The Ward is offered once Bonemass has fallen (the saga ties it to the sea
+raven, which Zen does not have). `ShipFittingOffer` gains a materials cost (the shape `HaldorVoice` already
+uses), and paying goes through the `SagaSpeaker.TryPay` pattern.
 
 ## Later candidates
 
