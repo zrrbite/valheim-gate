@@ -129,3 +129,27 @@ Keys: numpad, then laptop. Cards also answer to TAB and a click.
    Come back: they return. Begin a saga on another character or world: it starts clean.
 7. In a dev build, the GM keys do nothing while Zen is on (F1's windows still open).
 8. Bring back: which boons felt good or pointless, whether offers come too often, the material prices.
+
+## Phase 2c - homestead quests and Hearth-strong
+
+Asked by the owner 2026-12-09 while 2b was being played (spec, "Phase 2c").
+
+- [x] 28 homestead quests across every stage, the Home flag, the page grouped At home / Out and about, two
+      moments (commit `4c204e0`)
+- [x] Hearth-strong: rank = homestead quests done; damage, armour, health per rank while Zen is on (commit `eeca1b1`)
+- [x] Build clean, tests ALL PASS; built and installed as `1.0.32-run.2026-12-09d`
+
+### What to play (milestone 2c)
+
+1. First read: `grep "Zen self-check" Player.log`. Two new lines: `journal builds` (each Built category and the
+   prefabs it matches: are rugs Carpet, do banners give comfort?) and `hearth-strong` (your rank, the three
+   values, the icon).
+2. An existing character starts with the ranks its done homestead quests already earn: the status bar shows
+   "Hearth-strong N", and the journal page shows the same line under the road.
+3. Each stage's page: "At home" first, then "Out and about".
+4. Finish a homestead quest: its line, then "Hearth-strong N." The boon offer still comes while boons remain.
+5. Try a few new ones: a rug (Meadows), a sign with a name on it (Black Forest), sit with an animal beside you,
+   wait out a rain under your roof (Swamp), a fermenter, a windmill.
+6. Switch Zen off or go to a non-Zen world: the effect goes and the health drops back. Come back: it returns.
+7. Bring back: whether bosses feel calm at the rank you reach them with (the rates are `zenHearthDamagePerRank`,
+   `zenHearthArmorPerRank`, `zenHearthHealthPerRank` in the config), and any comfort quest that seems out of reach.

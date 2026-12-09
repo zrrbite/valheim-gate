@@ -342,6 +342,13 @@ first** (effects, skill loans, ships), then the world keys; a world entered with
 the character carries, before a saga can resume. While Zen is on, the GM keys are gated as during a run
 (`RunService.GmKeysGated`).
 
+Phase 2c (2026-12-09): homestead quests in every stage (`ZenQuest.Home`; the page shows "At home" first), and
+**Hearth-strong**, the owner's power curve ("doing hearth quests makes you powerful enough that it's kind of zen to
+kill bosses"): the rank is `ZenJournal.HomeQuestsDone` of the character's done list, DERIVED and never stored, and
+gives damage, armour and health per rank while Zen is on (`RunMode/ZenHearth.cs`, `RunMode/Unity/ZenHearthEffect.cs`,
+rates `zenHearth*PerRank`). Damage and armour ride one `SE_Stats` ("ICSYTW_ZenHearth"), so no item is touched and
+the weapon ceiling does not apply to it; health is Zen's own `BaseHp` loan beside Hearty's.
+
 ## Unity Version Management
 
 **Critical**: Unity version must match between development and deployed game. Valheim updates may change Unity versions.

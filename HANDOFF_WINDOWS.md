@@ -17,6 +17,14 @@ Standing context for the Windows side:
 
 ---
 
+## 2026-12-09 - RESULT (Windows): Zen phase 2c - built and installed here (`...12-09d`)
+
+- Homestead quests in every stage and Hearth-strong (the power curve). `-ModOnly` installs; the game assembly and
+  the Patcher are unchanged.
+- What to play: `docs/superpowers/2026-12-09-zen-mode-progress.md`, milestone 2c.
+
+---
+
 ## 2026-12-09 - RESULT (Windows): Zen phases 2 and 2b - built and installed here (`...12-09b`, then `...12-09c`)
 
 - `...12-09b`: phase 2 (the journal, the road, moments), built from a clean worktree while 2b was being written.

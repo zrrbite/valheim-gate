@@ -286,6 +286,26 @@ way effects that live in static slots, so a defensive switch-off cannot strip a 
 unknown ids rather than dropping them. No material tier moved: Sail III (linen thread) is reachable only after
 Moder, later than Hull III, which suits a top tier.
 
+## Phase 2c: homestead quests and Hearth-strong (the owner, 2026-12-09)
+
+Asked while 2b was being played: "more hearth style quests, to really emphasize the zen", then: "the hope is
+that doing hearth quests makes you powerful enough so that it's kind of zen to kill bosses." The saga's HEARTH
+line covers only the Meadows and the Black Forest, and the 23 boons are flat and run dry in the early Black
+Forest, so neither carried a player to the later gods.
+
+- **Homestead quests:** 28 new, in every stage (rugs, banners, a named sign, cauldron cooking, a fermenter, a
+  windmill, a feast, comfort 7/8/10/12, petting and sitting with your animals, a henhouse, rain on the roof,
+  quiet days in a row, fishing 50, a gardener's year). 24 existing quests are marked Home too; 63 in all. The
+  page groups each stage "At home" then "Out and about". New measures: Built `Fermenter`, `Windmill`, `Sign`
+  (with words), `Comfort:<Group>` (by `Piece.ComfortGroup` NAME); State `DaysInARow`; Condition `SitWithTame`.
+- **Hearth-strong:** each homestead quest done is a rank. Per rank, while Zen is on: +2% damage (every attack,
+  and trees and rock too, since `SE_Stats.ModifyAttack` scales the whole hit), +1.5% armour (a multiplier on worn
+  armour: nothing worn, nothing gained), +1 max health. Capped at 80 ranks. With every homestead quest done before
+  each god, roughly: Elder ~24 ranks (+48% damage), Bonemass ~32, Moder ~39, Yagluth ~47, Queen ~53, Fader ~57
+  (+114%). Boons still come, one offer per quest, while the pool lasts.
+- **Guesses to check in play:** the comfort thresholds (which pieces carry which comfort group is prefab data; the
+  self-check's "journal builds" line names them), the `hearth` icon's prefab name, and the rates themselves.
+
 ## Later candidates
 
 - Longer days. `EnvMan.m_dayLengthSec` cannot simply be changed: the time of day is a fraction of it,
