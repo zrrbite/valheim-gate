@@ -15,6 +15,12 @@ namespace RandomSpawn
 
         /// <summary>Every character on a world gets the same spot (all players need this setting).</summary>
         Shared,
+
+        /// <summary>
+        /// The group is spread evenly around a ring with a hidden centre: equally far from the centre
+        /// and from each other. Arrival order decides the slot. All players need the same ring settings.
+        /// </summary>
+        Scatter,
     }
 
     /// <summary>
@@ -27,7 +33,7 @@ namespace RandomSpawn
     {
         public const string Guid = "valheimgate.randomspawn";
         public const string PluginName = "RandomSpawn";
-        public const string PluginVersion = "1.0.0"; // keep in step with <Version> in RandomSpawn.csproj
+        public const string PluginVersion = "1.1.0"; // keep in step with <Version> in RandomSpawn.csproj
 
         internal static ManualLogSource Log;
         internal static SpotBook Book;
@@ -40,6 +46,8 @@ namespace RandomSpawn
         internal static ConfigEntry<float> MaxDistanceEntry;
         internal static ConfigEntry<Heightmap.Biome> BiomesEntry;
         internal static ConfigEntry<float> AvoidBuildingsRadius;
+        internal static ConfigEntry<float> ScatterRadius;
+        internal static ConfigEntry<float> ScatterCentreMaxDistance;
 
         internal static float MinDistance => Mathf.Min(MinDistanceEntry.Value, MaxDistanceEntry.Value - 100f);
         internal static float MaxDistance => Mathf.Max(MaxDistanceEntry.Value, MinDistanceEntry.Value + 100f);
@@ -51,7 +59,9 @@ namespace RandomSpawn
 
             Enabled = Config.Bind("General", "Enabled", true,
                 "Turn the whole plugin off without uninstalling it.");
-            Mode = Config.Bind("General", "Mode", SpawnMode.Personal,
+            Mode = Config.Bind("General", "Mode", SpawnMode.Scatter,
+                "Scatter: the group is spread evenly around a ring with a hidden centre, in order of arrival " +
+                "(every player needs the same Scatter settings and Kin.GroupSize). " +
                 "Personal: every character gets its own random spot on each world. " +
                 "Shared: everyone on a world gets the SAME random spot (every player needs Shared and the same distances and biomes).");
             RespawnAtSpot = Config.Bind("General", "RespawnAtSpot", true,
@@ -67,8 +77,15 @@ namespace RandomSpawn
                 "Biomes a spot may be in, comma separated (Meadows, BlackForest, Swamp, Mountain, Plains, Mistlands, AshLands, DeepNorth). " +
                 "Anything but Meadows makes a fresh character's start much harder.");
             AvoidBuildingsRadius = Config.Bind("Area", "AvoidBuildingsRadius", 40f, new ConfigDescription(
-                "Personal mode: pass over a spot when someone has built within this many metres of it. 0 turns this off.",
+                "Personal and Scatter modes: pass over a spot when someone has built within this many metres of it. 0 turns this off.",
                 new AcceptableValueRange<float>(0f, 500f)));
+            ScatterRadius = Config.Bind("Scatter", "Radius", 1200f, new ConfigDescription(
+                "Scatter mode: how far each player starts from the hidden centre, in metres. With 4 players, " +
+                "neighbours start about 1.4 times this apart, and opposite players twice this.",
+                new AcceptableValueRange<float>(200f, 4000f)));
+            ScatterCentreMaxDistance = Config.Bind("Scatter", "CentreMaxDistance", 1500f, new ConfigDescription(
+                "Scatter mode: the hidden centre is a Meadows spot at most this far from the middle of the world.",
+                new AcceptableValueRange<float>(0f, 5000f)));
 
             Book = new SpotBook(Path.Combine(Paths.ConfigPath, Guid + ".spots.txt"));
             try
@@ -82,8 +99,15 @@ namespace RandomSpawn
 
             new Harmony(Guid).PatchAll(typeof(Plugin).Assembly);
 
+            // The two features beside the spawn own their files under src/Kin and src/Tasks.
+            Kin.KinModule.Init(Config, Logger, gameObject);
+            Tasks.TaskModule.Init(Config, Logger, gameObject);
+
+            string area = Mode.Value == SpawnMode.Scatter
+                ? $"ring of {ScatterRadius.Value} m for {Kin.KinModule.GroupSize.Value}"
+                : $"{MinDistance} to {MaxDistance} m";
             Log.LogInfo($"{PluginName} {PluginVersion} loaded: {(Enabled.Value ? "on" : "OFF")}, {Mode.Value}, " +
-                        $"{MinDistance} to {MaxDistance} m, {Biomes}, respawn at spot {(RespawnAtSpot.Value ? "on" : "off")}, " +
+                        $"{area}, {Biomes}, respawn at spot {(RespawnAtSpot.Value ? "on" : "off")}, " +
                         $"{Book.Count} spot(s) on record.");
         }
     }

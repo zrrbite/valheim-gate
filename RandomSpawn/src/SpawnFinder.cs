@@ -3,6 +3,8 @@ using UnityEngine;
 
 namespace RandomSpawn
 {
+    using Kin; // inside the namespace: the game has a class named RandomSpawn too
+
     /// <summary>
     /// Finds where a character should appear when the game would otherwise send it to the
     /// Sacrificial Stones, one respawn request at a time, a little each frame.
@@ -25,6 +27,12 @@ namespace RandomSpawn
         private const float MaxSlopeStep = 2f;
         private const float ClearStep = 2f;
         private const int ClearRings = 6;
+        private const float DryLineStep = 40f;
+        private const int MaxWaterRun = 3;          // 3 steps of 40 m: a river, not a sea
+        private const float ScatterWindowStart = 100f;
+        private const float ScatterWindowMax = 1000f;
+        private const int CentreTries = 5000;
+        private const int LandChecksPerFrame = 4;   // a walk check reads up to ~100 heights
 
         private static readonly List<Piece> s_pieces = new List<Piece>();
 
@@ -38,6 +46,15 @@ namespace RandomSpawn
         private int _loads;
         private Vector3 _candidate;
         private float _readyFor;
+
+        // This search's mode (Scatter falls back to Personal when every slot is taken), the kin id
+        // of the character, and where the search aims.
+        private SpawnMode _mode;
+        private string _kinId;
+        private int _slot = -1;
+        private bool _aimReady;
+        private Vector2 _aim;          // Scatter: the slot's point on the ring
+        private Vector2 _walkTo;       // a spot must reach this over land: the hidden centre, or the Stones
 
         /// <summary>A new respawn request: start over next time the game asks.</summary>
         public void Reset()
@@ -121,12 +138,71 @@ namespace RandomSpawn
                 return;
             }
 
-            ulong seed = SpotMath.Seed(worldUid, Plugin.Mode.Value == SpawnMode.Shared ? 0L : playerId);
-            _rng = new SplitMix64(seed);
+            _kinId = KinId.Of(profile.GetName());
+            _mode = Plugin.Mode.Value;
+            _slot = -1;
+            _aimReady = false;
+
+            if (_mode == SpawnMode.Scatter)
+            {
+                int groupSize = KinModule.GroupSize.Value;
+                _slot = KinLedger.ClaimSlot(_kinId, groupSize);
+                if (_slot < 0)
+                {
+                    Plugin.Log.LogInfo($"All {groupSize} scatter slots on '{world}' are taken: a personal spot instead.");
+                    _mode = SpawnMode.Personal;
+                }
+            }
+
+            long salt = _mode == SpawnMode.Shared ? 0L
+                      : _mode == SpawnMode.Scatter ? SpotMath.ScatterSalt + 1 + _slot
+                      : playerId;
+            _rng = new SplitMix64(SpotMath.Seed(worldUid, salt));
             _fromBook = false;
             _phase = Phase.Searching;
-            Plugin.Log.LogInfo($"First visit to '{world}': looking for a {Plugin.Mode.Value.ToString().ToLowerInvariant()} spot " +
-                               $"{Plugin.MinDistance} to {Plugin.MaxDistance} m from the centre, in {Plugin.Biomes}.");
+
+            if (_mode == SpawnMode.Scatter)
+                Plugin.Log.LogInfo($"First visit to '{world}': scatter slot {_slot + 1} of {KinModule.GroupSize.Value}, " +
+                                   $"{Plugin.ScatterRadius.Value} m from a hidden centre, in {Plugin.Biomes}.");
+            else
+                Plugin.Log.LogInfo($"First visit to '{world}': looking for a {_mode.ToString().ToLowerInvariant()} spot " +
+                                   $"{Plugin.MinDistance} to {Plugin.MaxDistance} m from the centre, in {Plugin.Biomes}.");
+        }
+
+        /// <summary>
+        /// Where the search aims, once the world generator is up. Scatter: a hidden Meadows centre and
+        /// a starting angle, derived from the world alone so every player's game agrees on them, then
+        /// this slot's point on the ring. Otherwise: spots must reach the Sacrificial Stones by land.
+        /// </summary>
+        private void PrepareAim(WorldGenerator generator, float water)
+        {
+            _aimReady = true;
+
+            if (_mode != SpawnMode.Scatter)
+            {
+                _walkTo = ZoneSystem.instance.GetLocationIcon("StartTemple", out Vector3 stones)
+                    ? new Vector2(stones.x, stones.z)
+                    : Vector2.zero;
+                return;
+            }
+
+            var rng = new SplitMix64(SpotMath.Seed(_worldUid, SpotMath.ScatterSalt));
+            Vector2 centre = Vector2.zero;
+            for (int i = 0; i < CentreTries; i++)
+            {
+                SpotMath.SampleRing(ref rng, 0f, Plugin.ScatterCentreMaxDistance.Value, out float cx, out float cz);
+                if (generator.GetBiome(cx, cz) == Heightmap.Biome.Meadows && generator.GetHeight(cx, cz) >= water + MinHeightAboveWater)
+                {
+                    centre = new Vector2(cx, cz);
+                    break;
+                }
+            }
+
+            double angle = rng.NextDouble() * 2.0 * System.Math.PI + _slot * 2.0 * System.Math.PI / KinModule.GroupSize.Value;
+            float radius = Plugin.ScatterRadius.Value;
+            _aim = centre + new Vector2((float)System.Math.Sin(angle), (float)System.Math.Cos(angle)) * radius;
+            _walkTo = centre;
+            Plugin.Log.LogDebug($"Scatter centre ({centre.x:0}, {centre.y:0}), slot {_slot + 1} aims at ({_aim.x:0}, {_aim.y:0}).");
         }
 
         private void Search()
@@ -139,19 +215,44 @@ namespace RandomSpawn
             Heightmap.Biome biomes = Plugin.Biomes;
             float min = Plugin.MinDistance;
             float max = Plugin.MaxDistance;
+            if (!_aimReady)
+                PrepareAim(generator, water);
 
-            for (int i = 0; i < SamplesPerFrame; i++)
+            int landChecks = 0;
+            for (int i = 0; i < SamplesPerFrame && landChecks < LandChecksPerFrame; i++)
             {
                 if (_samples >= MaxSamples)
                 {
-                    Plugin.Log.LogWarning($"No suitable spot in {MaxSamples} tries ({biomes}, {min} to {max} m): the Sacrificial Stones.");
+                    Plugin.Log.LogWarning($"No suitable spot in {MaxSamples} tries ({_mode}, {biomes}): the Sacrificial Stones.");
                     _phase = Phase.Vanilla;
                     return;
                 }
 
                 _samples++;
-                SpotMath.SampleRing(ref _rng, min, max, out float x, out float z);
-                if (TerrainLooksGood(generator, x, z, water, biomes))
+                float x, z;
+                if (_mode == SpawnMode.Scatter)
+                {
+                    // Close to the slot's point first, then wider the longer nothing fits.
+                    float window = Mathf.Min(ScatterWindowMax, ScatterWindowStart + _samples * 0.05f);
+                    SpotMath.SampleDisc(ref _rng, window, out float dx, out float dz);
+                    x = _aim.x + dx;
+                    z = _aim.y + dz;
+                }
+                else
+                {
+                    SpotMath.SampleRing(ref _rng, min, max, out x, out z);
+                }
+
+                // Half the search insists on a walk over land to the centre; past that, any good spot will do.
+                if (!TerrainLooksGood(generator, x, z, water, biomes))
+                    continue;
+                bool overLand = true;
+                if (_samples <= MaxSamples / 2)
+                {
+                    landChecks++;
+                    overLand = ReachesOverLand(generator, x, z, _walkTo, water);
+                }
+                if (overLand)
                 {
                     _candidate = new Vector3(x, 0f, z);
                     _readyFor = 0f;
@@ -179,6 +280,32 @@ namespace RandomSpawn
                    Mathf.Abs(generator.GetHeight(x - SlopeProbe, z) - h) <= MaxSlopeStep &&
                    Mathf.Abs(generator.GetHeight(x, z + SlopeProbe) - h) <= MaxSlopeStep &&
                    Mathf.Abs(generator.GetHeight(x, z - SlopeProbe) - h) <= MaxSlopeStep;
+        }
+
+        /// <summary>
+        /// True when the straight line to the target crosses no more than a river's width of water,
+        /// so the spot is not on an island cut off from the others.
+        /// </summary>
+        private static bool ReachesOverLand(WorldGenerator generator, float x, float z, Vector2 target, float water)
+        {
+            float dx = target.x - x;
+            float dz = target.y - z;
+            int steps = Mathf.Max(1, (int)(Mathf.Sqrt(dx * dx + dz * dz) / DryLineStep));
+            int run = 0;
+            for (int i = 1; i < steps; i++)
+            {
+                float t = (float)i / steps;
+                if (generator.GetHeight(x + dx * t, z + dz * t) < water - 0.5f)
+                {
+                    if (++run > MaxWaterRun)
+                        return false;
+                }
+                else
+                {
+                    run = 0;
+                }
+            }
+            return true;
         }
 
         private bool TryLoad(float dt, out Vector3 spawn)
@@ -214,7 +341,7 @@ namespace RandomSpawn
                 }
 
                 float avoid = Plugin.AvoidBuildingsRadius.Value;
-                if (Plugin.Mode.Value == SpawnMode.Personal && avoid > 0f && HasPlayerBuildings(_candidate, avoid))
+                if (_mode != SpawnMode.Shared && avoid > 0f && HasPlayerBuildings(_candidate, avoid))
                 {
                     Reject($"someone has built within {avoid:0} m");
                     return false;
@@ -239,7 +366,16 @@ namespace RandomSpawn
                     // Still spawn here; only a later death without a bed will not find its way back.
                     Plugin.Log.LogWarning($"Could not record the spot: {e.Message}");
                 }
-                Plugin.Log.LogInfo($"Spawning at {Describe(standing)}, {WorldGenerator.instance.GetBiome(standing)}, " +
+
+                // Kin from now on: shares its position and gets the raven's hints. Scatter claimed its
+                // slot already, and registering here could race that claim's echo from the server.
+                if (_mode != SpawnMode.Scatter)
+                    KinLedger.Register(_kinId);
+
+                string scatter = _mode == SpawnMode.Scatter
+                    ? $", scatter slot {_slot + 1}, {Vector2.Distance(new Vector2(standing.x, standing.z), _walkTo):0} m from the hidden centre"
+                    : "";
+                Plugin.Log.LogInfo($"Spawning at {Describe(standing)}, {WorldGenerator.instance.GetBiome(standing)}{scatter}, " +
                                    $"after {_samples} terrain samples and {_loads} area load(s). Recorded for this character and world.");
             }
 

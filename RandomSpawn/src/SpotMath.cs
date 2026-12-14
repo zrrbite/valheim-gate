@@ -44,6 +44,18 @@ namespace RandomSpawn
             return mix2.Next();
         }
 
+        /// <summary>Salt for the scatter centre and ring angle, which every player's game derives alike.</summary>
+        public const long ScatterSalt = 0x7363617474657221; // "scatter!"
+
+        /// <summary>An offset uniformly distributed over a disc of the given radius.</summary>
+        public static void SampleDisc(ref SplitMix64 rng, float radius, out float dx, out float dz)
+        {
+            double r = radius * Math.Sqrt(rng.NextDouble());
+            double angle = rng.NextDouble() * 2.0 * Math.PI;
+            dx = (float)(Math.Sin(angle) * r);
+            dz = (float)(Math.Cos(angle) * r);
+        }
+
         /// <summary>
         /// A point uniformly distributed over the ring between min and max distance from the
         /// world centre (uniform by AREA, so the outer part of the ring is not under-sampled).
