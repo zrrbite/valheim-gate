@@ -33,6 +33,27 @@ different things") with a choice of 3 of 11 SE_Stats boons. Owner asked mid-buil
 'talk to raven x times' quest, and a boon reward when completed."
 What to play: README.md, "Testing it" steps 1-5 and "Testing the starter tasks".
 
+**Played 2026-12-15** (owner: "Looks good for now, we'll pick this up later"). From the log, world
+"Niflgard", character Baldlaug:
+
+- Seen working:
+  - scatter slot 1, 1202 m from the hidden centre;
+  - kin registered;
+  - the self-check: 38 names OK, 0 missing, raven hook on;
+  - the raven task: 5 texts, an offer of three, Mending chosen;
+  - the boon put back after two deaths;
+  - the respawn at the character's spot;
+  - the Greylings task reward.
+- Not tried yet:
+  - the hints (they need a second character on the world);
+  - most tasks.
+
+**Open, look at first next time:** the slot took **15070 terrain samples**, just past `MaxSamples / 2`,
+where the search stops insisting on a walk over land to the centre. So `ReachesOverLand` never passed
+near that slot, and the spot may not reach the centre over land. Either the check is too strict (a 120 m
+water run; GetHeight under water level along a meandering river or a lake) or it has a bug. Log why
+candidates fail before changing it.
+
 - [ ] **Fair scatter** (`Mode = Scatter`, the new default). Each world gets a hidden centre,
       derived from the world's id so every player's game agrees on it. The first four characters
       take evenly spaced slots on a ring around it, 1500 m out, each in arrival order. A slot is
