@@ -21,6 +21,9 @@ Everything below is what that file tells it.
 If the owner has been through the home test plan, start from what it brought back: the self-check
 block first, then the numbered items that did not match.
 
+**Not the saga: `RandomSpawn/`** (2026-12-14) is a separate BepInEx plugin for playing with friends (random first
+spawn per character and world). Its own README has the test list; nothing here depends on it.
+
 ## What's next, in order (agreed with the owner 2026-10-10)
 
 **New since 2026-12-09: Zen mode** (owner: "when doing saga is too much and you just want to have some fun and

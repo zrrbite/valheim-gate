@@ -536,6 +536,13 @@ Changes only to ICanShowYouTheWorld code
 - **libraries/** - Unity and Valheim assemblies for linking
 - **binaries/** - Unity version-specific binaries organized by version
 - **Release/** - Release builds
+- **RandomSpawn/** - A STANDALONE BepInEx plugin, unrelated to the saga (since 2026-12-14): a character's first
+  visit to a world starts somewhere random instead of at the Sacrificial Stones, for friends who want to start
+  scattered. SDK-style project (`dotnet build`), Harmony patches by name on `Game.FindSpawnPoint`, compiled against
+  the vanilla `libraries/`. Its README covers install, settings and what to test. **The Windows box now has
+  BepInExPack_Valheim in the game folder** (`winhttp.dll`, `BepInEx/`): it loads before the game and leaves
+  `assembly_valheim.dll` alone, so the saga's install is unaffected; `RandomSpawn/Install-RandomSpawn.ps1
+  -Uninstall -RemoveBepInEx` takes it out.
 
 ## Important Notes
 

@@ -7,3 +7,8 @@ packages/
 binaries/
 Scripts/*.dll
 saga-atlas.html
+
+# RandomSpawn build output
+RandomSpawn/bin/
+RandomSpawn/obj/
+RandomSpawn/dist/
